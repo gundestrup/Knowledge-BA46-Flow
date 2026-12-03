@@ -5,15 +5,21 @@ Semantic Versioning; unreleased work stays under `Unreleased` until a release
 tag is prepared.
 
 <!-- markdownlint-disable MD024 -->
-<!-- Added/Changed/Security headings intentionally repeat for each changelog version. -->
+<!-- Added/Changed/Security headings intentionally repeat for each version. -->
 
 ## [Unreleased]
 
 ### Changed
 
 - npm dev-deps: `prettier` 3.9.10 → 3.10.1, `@biomejs/biome` 2.6.6 →
-  2.6.8 (`min-release-age=7` filtered `chart.js` 4.6.2 and `biome` 2.6.9
-  — eligible for the next sweep).
+  2.6.9, `chart.js` 4.6.1 → 4.6.2, `actions/setup-go` → 7.1.0,
+  `sonarqube-scan-action` → 8.5.1, `modernc.org/sqlite` → 1.63.0,
+  distroless/static-debian13 digest refresh (dependabot).
+- Added `nosemgrep` annotations on two audited false positives:
+  literal-only `RegExp` serialization across the `page.callFunction`
+  boundary in the e2e screencast scripts, and the `io.WriteString`
+  sitemap write in `server.go` (sibling-rule variant of the existing
+  suppression).
 
 ### Fixed
 
@@ -776,8 +782,8 @@ check-links`, `{"op":"link-check"}` in `/api/ops`, or the dashboard's
   from H1/path evidence even without a fast model; valid frontmatter is
   preserved. A root `taxonomy.yaml` supplies approved path-derived tags and
   constrains new tag proposals during analysis and apply. When a distinct fast
-  model is configured, ambiguous notes still use it. The deterministic proposal is
-  folded into a compatible full-analysis metadata/body proposal to avoid
+  model is configured, ambiguous notes still use it. The deterministic proposal
+  is folded into a compatible full-analysis metadata/body proposal to avoid
   duplicate review actions; a move, merge or delete takes precedence.
   Enrichment-only retries still produce a deterministic suggestion. Candidate
   ranking uses exact document names and explicit Markdown/catalog links as
