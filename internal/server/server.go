@@ -590,7 +590,7 @@ func sitemapXML(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("</urlset>\n")
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	// Embedded static XML — no user input to escape beyond the XML-escaped host.
-	// nosemgrep: no-direct-write-to-responsewriter
+	// nosemgrep: no-direct-write-to-responsewriter, no-io-writestring-to-responsewriter
 	_, _ = io.WriteString(w, b.String())
 }
 

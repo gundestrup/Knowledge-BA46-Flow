@@ -32,6 +32,9 @@ try {
   const clickText = async (re) => {
     const hit = await page.callFunction(
       (src, flags) => {
+        // Patterns are hardcoded literals in this script, serialized across
+        // the page.callFunction boundary — no external input reaches here.
+        // nosemgrep: detect-non-literal-regexp
         const re = new RegExp(src, flags);
         const b = [...document.querySelectorAll("button, summary")].find((x) =>
           re.test(x.textContent),
