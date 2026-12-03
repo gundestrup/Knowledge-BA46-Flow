@@ -227,4 +227,6 @@ Relevant notes:
 - `tools/trivy.md`
 - `tools/biome.md`
 - `tools/prettier.md`
+- `tools/devin.md`
+- `tools/artcraft-mcp.md`
 - `repos/Knowledge-BA46-Flow.md`
