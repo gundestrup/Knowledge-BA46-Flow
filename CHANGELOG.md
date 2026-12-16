@@ -28,6 +28,10 @@ tag is prepared.
   stale recorded evidence, so a once-drifted v2/pre-v3 record requeued the
   document forever. The skip stamp now rebuilds the deterministic evidence
   record — no model call — and the empty-evidence fallback writes v3.
+- CI: Go/Node job images and the Dockerfile build stage now pull the same
+  digest-pinned official images through the AWS public mirror, and the
+  Semgrep job installs the pinned release through `pipx`, avoiding anonymous
+  Docker Hub auth/rate-limit failures.
 
 ### Security
 

@@ -11,7 +11,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     container:
-      image: golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+      image: public.ecr.aws/docker/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check formatting, vet, tests, race safety and build
@@ -74,10 +74,10 @@ jobs:
 
   semgrep:
     runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep:1.181.0@sha256:81474464c1f07483ba0682a44787fd93c91397419762a04abe2bafaae396304b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Semgrep
+        run: pipx install semgrep==1.181.0
       # Registry rulesets need network to semgrep.dev; .semgrepignore keeps
       # vendored assets and the intentionally-odd example corpus out. --error
       # makes any finding fail the job.
@@ -87,7 +87,7 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     container:
-      image: node:26.12.1-bookworm@sha256:52dd743dc3b494cba5bc8c13507ac984507addb8a087c626dc98dcffa53133d4
+      image: public.ecr.aws/docker/library/node:26.12.1-bookworm@sha256:52dd743dc3b494cba5bc8c13507ac984507addb8a087c626dc98dcffa53133d4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install locked frontend tools
