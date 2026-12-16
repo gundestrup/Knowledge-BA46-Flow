@@ -27,12 +27,12 @@
     "e2e": "node scripts/e2e/run.mjs"
   },
   "devDependencies": {
-    "@alpinejs/csp": "3.17.5",
-    "@biomejs/biome": "2.6.9",
+    "@alpinejs/csp": "3.17.6",
+    "@biomejs/biome": "2.6.10",
     "@creativebulma/bulma-tooltip": "1.2.0",
     "bulma": "1.0.4",
-    "chart.js": "4.6.2",
-    "flag-icons": "7.6.0",
-    "prettier": "3.10.1"
+    "chart.js": "4.6.3",
+    "flag-icons": "7.8.0",
+    "prettier": "3.10.2"
   }
 }
