@@ -31,9 +31,10 @@ tag is prepared.
 
 ### Security
 
-- Build toolchain bumped to Go 1.27.4 (`go.mod`, CI container images,
-  Dockerfile) for the `net/http` `MaxBytesReader` header-race fix
-  (GO-2026-6859).
+- Build toolchain bumped to Go 1.27.5 (`go.mod`, CI container images,
+  Dockerfile) and `golang.org/x/net` bumped to 0.64.0 for the December
+  `net/http`, HTTP/2, and `encoding/json` advisories (GO-2026-7052,
+  GO-2026-7051, GO-2026-7049, GO-2026-7038).
 - E2E screencast scripts no longer interpolate values into `page.eval`
   expression strings: `browser.mjs` gains `callFunction(fn, ...args)`
   backed by CDP `Runtime.callFunctionOn`, and `clickText`/`scrollToEl`/
