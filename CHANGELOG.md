@@ -9,6 +9,14 @@ tag is prepared.
 
 ## [Unreleased]
 
+### Added
+
+- The analyze dry-run estimate now explains each unchanged dependent
+  individually through `dependent_details`: primary cause, the trigger path or
+  inbound edge delta, recorded evidence version, and secondary seed-driven
+  causes. The dashboard lists them under "Estimate work". Read-only; no
+  invalidation behavior changed.
+
 ### Changed
 
 - npm dev-deps: `prettier` 3.9.10 → 3.10.1, `@biomejs/biome` 2.6.6 →

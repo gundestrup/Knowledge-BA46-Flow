@@ -307,8 +307,53 @@ func (p *pipeline) sweepDocument(doc database.Document, seeds *sweepSeeds) (bool
 		p.depReasons = map[string]int{}
 	}
 	p.depReasons[dependentCategory(detail)]++
+	p.depExplanations = append(p.depExplanations, p.explainDependent(doc, detail, seeds))
 	p.forceAnalysis[doc.Path] = true
 	return !seeds.directPaths[doc.Path], nil
+}
+
+// DependentExplanation says why one unchanged document is in the analysis
+// queue. Cause is the primary class used by the dependent_reasons tally;
+// Detail is the first-hit reason, naming the trigger path or edge delta.
+// Also lists other seed-driven arms that would have selected the same
+// document, so a note queued for two reasons is visible as such. Only arms
+// that are cheap lookups on the sweep seeds are listed; the evidence-overlap
+// arms stop at the first hit, so Also is a lower bound, not a full proof.
+type DependentExplanation struct {
+	Path            string   `json:"path"`
+	Cause           string   `json:"cause"`
+	Detail          string   `json:"detail"`
+	EvidenceVersion int      `json:"evidence_version"`
+	Also            []string `json:"also,omitempty"`
+}
+
+// explainDependent builds the per-document explanation for a document the
+// sweep just selected. It reads the sweep seeds and the stored evidence only.
+func (p *pipeline) explainDependent(doc database.Document, detail string, seeds *sweepSeeds) DependentExplanation {
+	cause := dependentCategory(detail)
+	ex := DependentExplanation{Path: doc.Path, Cause: cause, Detail: detail}
+	if ev, ok := parseAnalysisEvidenceRecord(p.laneEvidenceJSON(doc)); ok {
+		ex.EvidenceVersion = ev.Version
+	}
+	var others []string
+	if seeds.inboundNew[doc.Path] {
+		others = append(others, "new inbound reference")
+	}
+	if trigger, ok := seeds.entitySource[doc.Path]; ok {
+		others = append(others, trigger.detail())
+	}
+	if trigger, ok := seeds.related[doc.Path]; ok {
+		others = append(others, "embedding neighbor changed: "+trigger)
+	}
+	if seeds.removedInbound[doc.Path] > p.laneRemovalGeneration(doc) {
+		others = append(others, "inbound reference removed")
+	}
+	for _, other := range others {
+		if dependentCategory(other) != cause {
+			ex.Also = append(ex.Also, other)
+		}
+	}
+	return ex
 }
 
 // dependentCategory reduces a sweep reason to its cause class so run summaries

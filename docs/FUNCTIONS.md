@@ -360,7 +360,10 @@ retry safety without requeueing the same event.
 The analysis estimate and run summary both expose dependent causes. The dry-run
 API's `dependent_reasons` field is read-only: it previews the same evidence
 sweep as execution, but does not restamp evidence or acknowledge removal
-generations.
+generations. Its `dependent_details`
+field names every dependent individually (primary cause, trigger path or edge
+delta, recorded evidence version, secondary causes) and the dashboard shows it
+under the estimate, so a queue can be audited note by note before running.
 Entity-name matching weighs rarity — a filename word present in more than
 ~2% of the corpus never becomes an alias. The embedding arm is
 rank-based rather than an absolute score: each changed note contributes at most

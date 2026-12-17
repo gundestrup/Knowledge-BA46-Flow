@@ -1843,8 +1843,14 @@ func TestOpsDryRunWarnsAndCountsDependents(t *testing.T) {
 		Pending          map[string]int `json:"pending"`
 		Dependents       int            `json:"dependents"`
 		DependentReasons map[string]int `json:"dependent_reasons"`
-		Total            int            `json:"analyze_total"`
-		Warnings         []string       `json:"warnings"`
+		DependentDetails []struct {
+			Path            string `json:"path"`
+			Cause           string `json:"cause"`
+			Detail          string `json:"detail"`
+			EvidenceVersion int    `json:"evidence_version"`
+		} `json:"dependent_details"`
+		Total    int      `json:"analyze_total"`
+		Warnings []string `json:"warnings"`
 	}
 	decode := func(res *http.Response) estimateResult {
 		var e estimateResult
@@ -1949,6 +1955,10 @@ func TestOpsDryRunWarnsAndCountsDependents(t *testing.T) {
 	}
 	if len(estimate.DependentReasons) != 1 || estimate.DependentReasons["consumed evidence changed"] != 1 {
 		t.Fatalf("estimate omitted dependent cause breakdown: %+v", estimate.DependentReasons)
+	}
+	if len(estimate.DependentDetails) != 1 || estimate.DependentDetails[0].Cause != "consumed evidence changed" ||
+		estimate.DependentDetails[0].Path == "" || estimate.DependentDetails[0].Detail == "" {
+		t.Fatalf("estimate omitted per-document dependent explanation: %+v", estimate.DependentDetails)
 	}
 	if estimate.Pending["embed"] != 2 {
 		t.Fatalf("embed model change should re-queue both docs, pending=%+v", estimate.Pending)

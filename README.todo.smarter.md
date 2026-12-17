@@ -1,10 +1,81 @@
 # Smarter evidence dependents
 
-Status: The branch implementation and review fixes are complete. Analysis
-evidence is now v3 and records inbound graph edges by source and kind.
-Database schema v20 adds the lexical FTS5 index; v19 provenance remains
-source-version-scoped. Both migrations are additive and preserve existing
-analysis stamps and evidence.
+Status: **Implemented and merged to `main`** (released in 0.6.0; the skip-path
+convergence fix is under `Unreleased`). Analysis evidence is v3 and records
+inbound graph edges by source and kind. Database schema v20 adds the lexical
+FTS5 index; v19 provenance remains source-version-scoped. Both migrations are
+additive and preserve existing analysis stamps and evidence. What remains is
+measurement and optional work only — see the audit below and §10.
+
+## 0. Audit and recommendations (2026-12-17)
+
+Verified against the code at `893ad4d` (`go test` for analyzer, database,
+scanner, review and server passes).
+
+### Already implemented
+
+| Item                                                                    | Evidence                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Phase 0 — unindexable sources get a `reference_versions` marker         | `0a60145`; `internal/scanner/references.go`                                                             |
+| Phase A — fm-only inbound contract, indexed and fallback paths agree    | `0a60145`; 0.6.0 changelog                                                                              |
+| Phase B — tiered dependents: restamp bookkeeping, analyze graph drift   | `48de0a8`, `7e3ae5b`; evidence v3 in `446b6ea`                                                          |
+| Apply-originated edge tier (`applied_edges.source_sha256`, schema v19)  | `7e3ae5b`; `internal/database/apply.go`                                                                 |
+| Catalog detection (≥15 body links) and merge-body exclusion             | `internal/database/references.go`                                                                       |
+| Cause breakdown in estimate/dashboard (`dependent_reasons`)             | `internal/analyzer/estimate.go`, `docs/API.md`; `TestDependentReasonNamesArmAndTrigger`                 |
+| FTS5 lexical candidate arm (schema v20)                                 | `internal/database/search.go`                                                                           |
+| Entity-source fan-out bound (16 per changed source)                     | `446b6ea`                                                                                               |
+| Skipped (stub/`no_llm_context`) documents converge stale evidence       | `e9e4ab3`; `TestSkippedDocumentsConvergeStaleEvidence`                                                  |
+| Reindex trigger fires only after an apply batch (§9.4, §10 verify item) | `internal/review/review.go:167` (only when `applied > 0`); `TestApplyTouchesReindexTriggerAfterSuccess` |
+
+The §7 regression test is now named
+`TestCatalogIndexEditDoesNotFanOutBodyLinkDependents`.
+
+### Not implemented (recommended order)
+
+1. ~~**Per-document dry-run explanations**~~ — **done (Unreleased).** The
+   estimate returns `dependent_details` (path, cause, trigger detail with
+   edge kind and add/remove, evidence version, secondary causes). Still
+   missing for projection measurement: candidate rank and cosine/overlap
+   score per trigger. Add them when item 5 starts.
+2. **Unreadable/unparseable documents keep their old evidence.** `restampDoc`
+   returns `""` on a read or parse error (`internal/analyzer/evidence.go:1041`),
+   so such a document can still loop. Recommendation: cover it with a test and,
+   if it can recur, stamp a marker so it neither requeues nor claims fresh
+   evidence. Small, self-contained fix.
+3. **Re-measure the 51 legacy inbound dependents** after a real post-v3 run
+   (stable repeat dry-run). If they converge, close that item; no further
+   migration code is needed, and do not blanket-restamp.
+4. **Retrieval evaluation harness** — a small local set of changed-note →
+   relevant-candidate judgments, scoring Recall@16/nDCG@16 for the current
+   ranker against RRF/over-fetch variants. No RRF or eval code exists yet.
+   Measure before changing prompt candidates; do not expect queue savings.
+5. **Projection precision measurement** for entity-source and embedding arms,
+   before any corpus-global fan-out budget or deferred no-LLM refresh lane.
+   Needs the labeled corpus from item 4 and the diagnostics from item 1.
+
+### Not implemented and probably not worth doing
+
+- **Phase C `dependents_model` / `dependents_free` split.** Superseded in
+  practice: restamped notes are not queued, so `dependents` already counts model
+  work and `dependent_reasons` explains it. Drop unless the dashboard needs it.
+- **Deterministic reciprocal-backlink suggestion** (Phase B/C, `write_scope`
+  gating). Not built; the shipped design restamps silently instead. Drop, or
+  record as a separate feature request — it was never needed for the queue win.
+- **goldmark** (not in `go.mod`) — only if the hand-rolled fence/link parsing
+  in `links.go`/`entities.go` is being changed anyway.
+- **Reusing the MCP server's `find_related` for candidates** — would need an
+  online server and a matching embedding model; keep `embed` local. Revisit only
+  if embedding cost becomes the bottleneck.
+- **Shared `.index/*.chunks.json` change detection** — scans are not a
+  bottleneck; skip.
+
+### Housekeeping for this file
+
+- Sections 1–9 and 12 are a historical record; only §0 and §10 are current.
+- The `smarter-evidence-dependents` branch referenced in §12 no longer exists;
+  its work is on `main`.
+- Once items 1–3 are done, move this file's findings into `CHANGELOG.md` and
+  `docs/FUNCTIONS.md` and delete it.
 
 Historical production-copy measurements on the earlier branch state were
 207 → 170 → 128 queued documents after successive bookkeeping and catalog
@@ -422,23 +493,27 @@ Integration opportunities, ranked:
 
 ## 10. Remaining follow-up
 
-- The fresh production-copy comparison is recorded in §12. Do not infer
-  actual runtime savings from the dry-run; no analysis models were called.
-- Investigate the 51 legacy inbound dependents. Only restamp the old path-only
-  records if historical edge kinds can be proved; otherwise allow this likely
-  one-time v2-to-v3 convergence to analyze conservatively.
-- Add per-document dry-run explanations, including primary and secondary
-  causes, trigger paths, inbound edge deltas, and projection ranks. Current
-  counts identify categories but not all overlaps or the exact affected notes.
-- Measure entity-source and embedding projection precision on a labeled,
-  local corpus before introducing a corpus-global fan-out budget or a deferred
-  no-LLM refresh lane.
-- Verify the MCP reindex trigger only fires after a complete apply/run, not
-  while analysis is still mutating the queue.
-- Evaluate FTS5 and any hybrid reranking with candidate-recall metrics.
-  Retrieval changes are not expected to reduce the analysis queue by
-  themselves. Goldmark and server-index reuse remain optional, measurement-led
-  work.
+Status as of 2026-12-17 (details and ordering in §0):
+
+- [x] Production-copy comparison recorded in §12. Do not infer runtime savings
+      from the dry-run; no analysis models were called.
+- [x] Verify the MCP reindex trigger fires only after an apply batch, not while
+      analysis mutates the queue — confirmed in `internal/review/review.go`,
+      covered by `TestApplyTouchesReindexTriggerAfterSuccess`.
+- [ ] Re-measure the 51 legacy inbound dependents after a real post-v3 run.
+      Only restamp old path-only records if historical edge kinds can be
+      proved; otherwise accept the one-time conservative convergence.
+- [x] Per-document dry-run explanations (`dependent_details`): primary and
+      secondary causes, trigger paths, inbound edge deltas. Projection ranks
+      and scores are not yet included.
+- [ ] Unreadable/unparseable documents still keep their old evidence record
+      (`restampDoc` returns `""`); add a test and decide on a marker.
+- [ ] Retrieval evaluation (Recall@16/nDCG@16, RRF/over-fetch variants) for the
+      FTS5 arm and any hybrid reranking. Not expected to cut the queue.
+- [ ] Measure entity-source and embedding projection precision on a labeled
+      local corpus before adding a global fan-out budget or deferred-refresh
+      lane.
+- [ ] Optional, measurement-led: goldmark, MCP server-index reuse.
 
 ## 11. Implementation files
 

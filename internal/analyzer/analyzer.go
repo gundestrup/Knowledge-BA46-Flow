@@ -670,8 +670,9 @@ type pipeline struct {
 	embeddingDisabled bool
 	enrichmentUsed    bool
 	visibleNow        map[string]bool
-	catalogDocs       map[string]bool // high out-degree hubs: never merge targets
-	depReasons        map[string]int  // dependent-cause tally for run summaries
+	catalogDocs       map[string]bool        // high out-degree hubs: never merge targets
+	depReasons        map[string]int         // dependent-cause tally for run summaries
+	depExplanations   []DependentExplanation // per-document dependent causes (dry-run explain)
 }
 
 // loadCorpus snapshots the corpus once per run: computes the LLM-visibility

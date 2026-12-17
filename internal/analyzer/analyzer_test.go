@@ -2547,6 +2547,84 @@ func TestDependentReasonNamesArmAndTrigger(t *testing.T) {
 	}
 }
 
+// The dry-run names every dependent individually: path, primary cause class,
+// the first-hit detail with its trigger path, and the recorded evidence
+// version. The per-document list must agree with the aggregate tally.
+func TestEstimateExplainsEachDependent(t *testing.T) {
+	c, db := setup(t)
+	linker := filepath.Join(c.RepositoryPath, "linker.md")
+	target := filepath.Join(c.RepositoryPath, "target.md")
+	if err := os.WriteFile(linker, []byte("# Linker\n\nSee [Target](target.md).\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("# Target\n\nBody.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(t.Context(), c, db); err != nil {
+		t.Fatal(err)
+	}
+	model := &fakeLLM{reply: `{"title":"Note","summary":"Summary","tags":["x"],"obsolete":false,"suggestions":[]}`}
+	if _, err := RunProgress(t.Context(), c, db, Generators{Analysis: model}, RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(t.Context(), c, db); err != nil {
+		t.Fatal(err)
+	}
+	est, err := EstimateAnalysis(t.Context(), c, db, RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(est.DependentDetails) != est.Dependents {
+		t.Fatalf("details must match dependents: %+v", est)
+	}
+	var got DependentExplanation
+	for _, ex := range est.DependentDetails {
+		if ex.Path == "linker.md" {
+			got = ex
+		}
+	}
+	if got.Path == "" || !strings.Contains(got.Detail, "target.md") || got.Cause != dependentCategory(got.Detail) {
+		t.Fatalf("explanation must name the doc, cause and trigger: %+v", est.DependentDetails)
+	}
+	if got.EvidenceVersion < 3 {
+		t.Fatalf("freshly analyzed document should record evidence v3, got %d", got.EvidenceVersion)
+	}
+	if !slices.IsSortedFunc(est.DependentDetails, func(a, b DependentExplanation) int { return strings.Compare(a.Path, b.Path) }) {
+		t.Fatalf("details must be sorted by path: %+v", est.DependentDetails)
+	}
+	tally := 0
+	for _, ex := range est.DependentDetails {
+		if ex.Cause == got.Cause {
+			tally++
+		}
+	}
+	if est.DependentReasons[got.Cause] != tally {
+		t.Fatalf("tally %+v disagrees with explanations %+v", est.DependentReasons, est.DependentDetails)
+	}
+}
+
+// Secondary causes list the other seed-driven arms that also select a
+// document, without repeating the primary cause class.
+func TestExplainDependentListsSecondaryCauses(t *testing.T) {
+	p := &pipeline{}
+	seeds := &sweepSeeds{
+		inboundNew:   map[string]bool{"doc.md": true},
+		related:      map[string]string{"doc.md": "changed.md"},
+		entitySource: map[string]entitySourceTrigger{"doc.md": {source: "alias.md", reason: "entity source changed"}},
+	}
+	ex := p.explainDependent(database.Document{Path: "doc.md"}, "new inbound reference", seeds)
+	if ex.Cause != "new inbound reference" || ex.EvidenceVersion != 0 {
+		t.Fatalf("unexpected primary: %+v", ex)
+	}
+	want := []string{"entity source changed: alias.md", "embedding neighbor changed: changed.md"}
+	if !slices.Equal(ex.Also, want) {
+		t.Fatalf("also=%v want %v", ex.Also, want)
+	}
+}
+
 // A recorded sibling that disappears is provable context loss — the prompt
 // rendered it as an unmentioned neighbor. The dependent reason must name it.
 // Uses a non-document sibling (.rb) so no document-lifecycle arm can fire.

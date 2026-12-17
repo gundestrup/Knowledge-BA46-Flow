@@ -524,6 +524,33 @@
                 <template x-for="w in estimateWarnings()" :key="w">
                   <p class="has-text-warning" x-text="w"></p>
                 </template>
+                <details
+                  class="mt-1"
+                  x-show="(estimate?.dependent_details || []).length > 0"
+                >
+                  <summary
+                    x-text="t('ui.kb.estimate_dependent_details', 'Why unchanged notes are queued ({{.Count}})', { Count: (estimate?.dependent_details || []).length })"
+                  ></summary>
+                  <ul>
+                    <template
+                      x-for="d in (estimate?.dependent_details || [])"
+                      :key="d.path"
+                    >
+                      <li>
+                        <code x-text="d.path"></code>:
+                        <span x-text="d.detail"></span>
+                        <span
+                          x-show="(d.also || []).length > 0"
+                          x-text="'(' + t('ui.kb.estimate_also', 'also') + ': ' + (d.also || []).join('; ') + ')'"
+                        ></span>
+                        <span
+                          class="has-text-grey-light"
+                          x-text="'[' + t('ui.kb.estimate_evidence', 'evidence') + ' v' + d.evidence_version + ']'"
+                        ></span>
+                      </li>
+                    </template>
+                  </ul>
+                </details>
               </div>
               <div class="kbm-check-list">
                 <label

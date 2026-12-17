@@ -252,6 +252,15 @@ then `200` answers with the documents the selection would process:
     "embedding neighbor changed": 16,
     "new inbound reference": 18
   },
+  "dependent_details": [
+    {
+      "path": "tools/ollama.md",
+      "cause": "consumed evidence changed",
+      "detail": "consumed evidence changed: tools/ollama-cloud.md",
+      "evidence_version": 3,
+      "also": ["embedding neighbor changed: tools/ollama-cloud.md"]
+    }
+  ],
   "analyze_total": 99,
   "stamps": {
     "analyzed": { "model": "gemma3:12b", "docs": 400 },
@@ -274,7 +283,15 @@ then `200` answers with the documents the selection would process:
 `pending.analyze` is the direct semantic/prompt/model queue;
 `dependents`/`analyze_total` show additional unchanged notes selected because
 their recorded evidence changed; `dependent_reasons` explains the invalidation
-cause counts and is also shown in the dashboard estimate. Graph-edge additions,
+cause counts and is also shown in the dashboard estimate. `dependent_details`
+lists the same dependents one by one, sorted by `path`: `cause` is the primary
+class counted in `dependent_reasons`, `detail` is the first-hit reason naming the
+trigger path or inbound edge delta (`path[kind]`), `evidence_version` is the
+recorded evidence format (`0` means no parseable record, so the heuristic sweep
+applied), and `also` lists other seed-driven arms that would select the same
+note (new inbound reference, entity source, embedding neighbor, removed inbound
+reference). `also` is a lower bound: the evidence-overlap arms stop at their
+first hit. Graph-edge additions,
 removals and kind changes are distinct from semantic body evidence. The
 `analysis_reasons` facets may overlap. Graph-only link edits do not count as
 changed semantic fingerprints, but inbound graph topology is tracked separately.

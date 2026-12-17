@@ -2,6 +2,8 @@ package analyzer
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"knowledge-ba46-flow/internal/config"
 	"knowledge-ba46-flow/internal/database"
@@ -15,11 +17,13 @@ type Estimate struct {
 	Pending          int            `json:"pending"`
 	Dependents       int            `json:"dependents"`
 	DependentReasons map[string]int `json:"dependent_reasons,omitempty"`
-	Total            int            `json:"total"`
-	SemanticChanges  int            `json:"semantic_changes"`
-	PromptChanges    int            `json:"prompt_changes"`
-	ModelDrift       int            `json:"model_drift"`
-	Unstamped        int            `json:"unstamped"`
+	// DependentDetails explains each dependent individually, sorted by path.
+	DependentDetails []DependentExplanation `json:"dependent_details,omitempty"`
+	Total            int                    `json:"total"`
+	SemanticChanges  int                    `json:"semantic_changes"`
+	PromptChanges    int                    `json:"prompt_changes"`
+	ModelDrift       int                    `json:"model_drift"`
+	Unstamped        int                    `json:"unstamped"`
 }
 
 // EstimateAnalysis computes the RunProgress queue — pending resolution plus
@@ -61,6 +65,8 @@ func EstimateAnalysis(ctx context.Context, c config.Config, db *database.DB, opt
 	}
 	est.Dependents = len(dependents)
 	est.DependentReasons = p.depReasons
+	est.DependentDetails = p.depExplanations
+	slices.SortFunc(est.DependentDetails, func(a, b DependentExplanation) int { return strings.Compare(a.Path, b.Path) })
 	est.Total = len(mergeDocumentLists(direct, dependents))
 	return est, nil
 }

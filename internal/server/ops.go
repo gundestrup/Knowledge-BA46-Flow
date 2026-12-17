@@ -661,6 +661,7 @@ func (o *ops) estimate(w http.ResponseWriter, r *http.Request, c config.Config, 
 		"pending":           pending,
 		"dependents":        analyzeEst.Dependents,
 		"dependent_reasons": analyzeEst.DependentReasons,
+		"dependent_details": analyzeEst.DependentDetails,
 		"analyze_total":     analyzeEst.Total,
 		"analysis_reasons": map[string]int{
 			"semantic_changes":      analyzeEst.SemanticChanges,
