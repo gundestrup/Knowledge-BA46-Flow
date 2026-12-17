@@ -125,6 +125,11 @@ the MCP server's reindex watcher.
 Suggestion results also include `document_path`, `apply_batch_id`, and
 `apply_attempted_at`. The batch ID groups results from one request and is
 persisted on each attempted suggestion, including failures and supersessions.
+Applied results carry `server_impact`: `free` when the edit changed nothing the
+MCP server embeds (graph lists, `document_id`, `summary`, `kbm`; see
+`docs/MCP_SERVER.md`) and `reembed` when it re-chunks the file (body or hashed
+frontmatter changes, moves, deletes, merges). It is advisory — the reindex
+trigger fires either way — and the dashboard and `apply` CLI show it.
 The dashboard exposes per-document results and does not count the
 `reindex-trigger` row as another applied/failed suggestion; trigger failures
 are reported separately. Successful writes immediately supersede other

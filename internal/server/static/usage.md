@@ -11,9 +11,20 @@ against the `STUB.md` template found in their category directory.
 - Skipped stubs stay visible as link targets and candidates.
 - Proposals land in the review queue like any other suggestion.
 
+### dry-run
+
+`analyze --dry-run` previews the analysis queue and exits: the documents
+queued directly, the unchanged dependents pulled in by changed evidence, a
+cause tally, and one line per dependent naming its trigger path or edge delta,
+its recorded evidence version and any secondary cause. It does not scan, claim a
+job, call a model or write anything, so counts come from the latest scan
+snapshot and a real run may differ. It accepts the same model, `--reanalyze`,
+`--reanalyze-all` and `--external` selections as `analyze`. The dashboard's
+"Estimate work" and `POST /api/ops` with `dry_run` return the same data.
+
 ### reanalyze
 
-Re-analyse documents whose *stamped* model differs from the selected
+Re-analyse documents whose _stamped_ model differs from the selected
 one. This is not a force-all: documents already evaluated by the same
 model with the same inputs stay skipped.
 
@@ -96,6 +107,5 @@ and file operations.
 `document_id` is a stable UUID assigned in place during scanning when a
 note lacks one. It is excluded from the content hash — assignment never
 invalidates proposals — and proposals can never change it.
-
 
 ## Report

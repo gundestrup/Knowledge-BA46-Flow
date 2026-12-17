@@ -26,6 +26,7 @@ import (
 	"knowledge-ba46-flow/internal/paths"
 	"knowledge-ba46-flow/internal/proposal"
 	"knowledge-ba46-flow/internal/scanner"
+	"knowledge-ba46-flow/internal/serverimpact"
 )
 
 // List prints pending suggestions non-interactively (id, action, confidence,
@@ -109,6 +110,10 @@ type ApplyResult struct {
 	DocumentPath string `json:"document_path,omitempty"`
 	BatchID      string `json:"apply_batch_id,omitempty"`
 	AttemptedAt  string `json:"apply_attempted_at,omitempty"`
+	// ServerImpact says whether the MCP server re-embeds the written file
+	// ("reembed") or sees only free metadata ("free"). Empty when nothing was
+	// applied. Advisory: the reindex trigger fires either way.
+	ServerImpact string `json:"server_impact,omitempty"`
 }
 
 // Apply executes every accepted suggestion whose source still matches the hash
@@ -256,7 +261,8 @@ func applySuggestion(ctx context.Context, c config.Config, db *database.DB, s da
 	case "merge":
 		edgeSourcePath = s.TargetPath
 	}
-	beforeEdges := graphEdgesByKind(readRepoDoc(c, edgeSourcePath))
+	beforeContent := readRepoDoc(c, edgeSourcePath)
+	beforeEdges := graphEdgesByKind(beforeContent)
 	var applyErr error
 	if s.Origin == "identity" {
 		applyErr = validateForReview(ctx, c, db, s)
@@ -277,6 +283,7 @@ func applySuggestion(ctx context.Context, c config.Config, db *database.DB, s da
 	}
 	r.Status = "applied"
 	r.Applied = true
+	r.ServerImpact = serverImpact(c, s.Action, edgeSourcePath, beforeContent)
 	currentHash, hashErr := hashSource(c.RepositoryPath, s.DocumentPath)
 	if hashErr != nil && !errors.Is(hashErr, os.ErrNotExist) {
 		r.Error = "applied on disk but could not read updated source: " + hashErr.Error()
@@ -295,6 +302,17 @@ func applySuggestion(ctx context.Context, c config.Config, db *database.DB, s da
 		}
 	}
 	return r
+}
+
+// serverImpact classifies an applied edit for the MCP server's index. Moves,
+// deletions and merges change which files exist, so they always re-embed;
+// an expand rewrites one file and is free only when the server-hashed parts
+// (body and lifted frontmatter) are unchanged.
+func serverImpact(c config.Config, action, editedPath, before string) string {
+	if action != "expand" || editedPath == "" {
+		return serverimpact.Reembed
+	}
+	return serverimpact.Classify(before, readRepoDoc(c, editedPath))
 }
 
 // readRepoDoc returns a repository document's raw content, "" when unreadable.

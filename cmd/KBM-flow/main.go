@@ -326,7 +326,7 @@ func progressPrinter(w io.Writer) func(analyzer.Progress) {
 // opts into the enhanced lane (ollama_model_external, e.g. a cloud model):
 // results stamp the external_* markers and leave the local lineage untouched.
 func analyzeCmd() *cobra.Command {
-	var reanalyze, reanalyzeAll, external, allowCloud, allowRemote bool
+	var reanalyze, reanalyzeAll, external, allowCloud, allowRemote, dryRun bool
 	var model, embedModel string
 	cmd := &cobra.Command{
 		Use:   "analyze",
@@ -346,6 +346,18 @@ func analyzeCmd() *cobra.Command {
 			}
 			analysisModel, _ := c.TaskModel(config.TaskAnalyze, external, model)
 			ctx := cmd.Context()
+			if dryRun {
+				// Read-only preview: no job row, no scan, no model call.
+				est, err := analyzer.EstimateAnalysis(ctx, c, db, analyzer.RunOptions{
+					Reanalyze: reanalyze, ReanalyzeAll: reanalyzeAll, External: external,
+					Model: model, EmbedModel: embedModel, AllowCloud: allowCloud, AllowRemote: allowRemote,
+				})
+				if err != nil {
+					return err
+				}
+				printAnalyzeEstimate(cmd.OutOrStdout(), est)
+				return nil
+			}
 			job, stop, err := claimJob(ctx, db, "analyze")
 			if err != nil {
 				return err
@@ -378,6 +390,7 @@ func analyzeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&embedModel, "embed-model", "", i18n.T("cli.flag.embed_model"))
 	cmd.Flags().BoolVar(&allowCloud, "allow-cloud", false, i18n.T("cli.flag.allow_cloud"))
 	cmd.Flags().BoolVar(&allowRemote, "allow-remote", false, i18n.T("cli.flag.allow_remote"))
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, i18n.T("cli.flag.dry_run_analyze"))
 	return cmd
 }
 
@@ -845,7 +858,7 @@ func applyCmd() *cobra.Command {
 					}
 					fmt.Printf("%s #%d: %s\n", status, r.ID, r.Error)
 				} else {
-					fmt.Printf("Applied #%d (%s)\n", r.ID, r.Action)
+					fmt.Printf("Applied #%d (%s)%s\n", r.ID, r.Action, serverImpactSuffix(r.ServerImpact))
 				}
 			}
 			return nil
@@ -900,4 +913,16 @@ func restampCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&external, "external", false, i18n.T("cli.flag.external_analyze"))
 	return cmd
+}
+
+// serverImpactSuffix annotates an applied line with what the MCP server will do
+// with the written file; empty when the impact is unknown.
+func serverImpactSuffix(impact string) string {
+	switch impact {
+	case "free":
+		return " — MCP server: metadata-only, no re-embed"
+	case "reembed":
+		return " — MCP server: re-embeds this file"
+	}
+	return ""
 }

@@ -26,6 +26,7 @@ Read the document relevant to the change before editing:
 | Configuration fields and defaults             | `docs/CONFIGURATION.md`                |
 | CLI and data flow                             | `docs/FUNCTIONS.md`                    |
 | HTTP API and web UI                           | `docs/API.md`                          |
+| MCP server alignment and re-embed costs       | `docs/MCP_SERVER.md`                   |
 | Read-only repository report                   | `docs/REPORT.md`                       |
 | Verification commands and test coverage       | `docs/TESTING.md`                      |
 | Installation and Docker                       | `docs/INSTALLATION.md`                 |

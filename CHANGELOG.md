@@ -16,9 +16,29 @@ tag is prepared.
   inbound edge delta, recorded evidence version, and secondary seed-driven
   causes. The dashboard lists them under "Estimate work". Read-only; no
   invalidation behavior changed.
+- `analyze --dry-run` prints the same queue preview from the CLI: direct queue,
+  dependents with their triggers and a cause tally. It does not scan, claim a
+  job, call a model or write.
+- Applied suggestions report `server_impact` (`free` or `reembed`) in the
+  `apply` output, `/api/apply` and the dashboard notice, so a batch shows how
+  many files the MCP server will re-embed. Advisory only; the reindex trigger
+  still fires after every successful batch.
+- `docs/MCP_SERVER.md` records the MCP server release KBM-flow is aligned with
+  (v0.4.0), what was verified, which edits cost the server a re-embed, and the
+  server settings KBM-flow cannot read. A drift test keeps the pinned tag in
+  compose, the README, `docs/INSTALLATION.md` and that page in agreement.
+- `internal/retrievaleval` provides Recall@k, graded nDCG@k, MRR@k, a
+  Reciprocal Rank Fusion helper (c=60, as in the server) and a judgments loader
+  for comparing candidate rankers on a labeled local corpus. It is a
+  measurement toolkit only; no ranking behavior changed.
 
 ### Changed
 
+- `docker-compose.yml` now builds the MCP server from the upstream
+  `jeanibarz/knowledge-base-mcp-server` `v0.4.0` tag instead of
+  `gundestrup/...#v0.2.1`. The fork publishes no tags, so the old ref did not
+  resolve, and v0.2.1 predates the semantic content hash that makes KBM-flow's
+  `document_id`/`summary`/`related`/`kbm` stamps free for the server's index.
 - npm dev-deps: `prettier` 3.9.10 → 3.10.1, `@biomejs/biome` 2.6.6 →
   2.6.9, `chart.js` 4.6.1 → 4.6.2, `actions/setup-go` → 7.1.0,
   `sonarqube-scan-action` → 8.5.1, `modernc.org/sqlite` → 1.63.0,

@@ -432,7 +432,8 @@ Human review is still required for new facts, link relevance, moves and deletion
 ## Docker, when Ollama runs on the host
 
 `docker-compose.yml` runs the complete stack: this program plus
-knowledge-base-mcp-server (built from the `v0.2.1` tag). Both containers
+knowledge-base-mcp-server (built from the upstream `v0.4.0` tag, the release
+KBM-flow is aligned with; see `docs/MCP_SERVER.md`). Both containers
 share the `./data/knowledge` corpus volume and keep their own state under
 `./data/`, so the markdown, FAISS indexes and SQLite file all live outside
 the images.
@@ -520,6 +521,12 @@ Markdown by default; the MCP server supports additional text/HTML extensions,
 which are not analyzed unless explicitly configured. After `KBM-flow apply`,
 run the MCP server's `kb reindex` command for that shelf so its retrieval
 index reflects the reviewed changes.
+
+Aligned server release: **v0.4.0**. It is the recommended minimum because its
+semantic content hash makes `document_id`, `summary`, `related` and `kbm`
+stamps free for the server's index; older releases rebuild the whole index on
+those writes. `docs/MCP_SERVER.md` records what was verified, which KBM-flow
+edits still re-embed a file, and the server settings KBM-flow cannot read.
 
 ## SQLite
 

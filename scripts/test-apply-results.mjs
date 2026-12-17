@@ -32,6 +32,30 @@ await dashboard.applyAccepted();
 assert.match(dashboard.notice, /1 applied, 1 failed, 1 superseded/);
 assert.match(dashboard.error, /reindex trigger failed: permission denied/);
 assert.equal(dashboard.applyResults.length, 4);
+results[3] = {
+  id: 0,
+  action: "reindex-trigger",
+  status: "applied",
+  applied: true,
+};
+results[0] = { ...results[0], server_impact: "reembed" };
+results.splice(1, 0, {
+  id: 5,
+  action: "expand",
+  status: "applied",
+  applied: true,
+  server_impact: "free",
+});
+assert.deepEqual(
+  { ...dashboard.serverImpactSummary(results) },
+  { reembed: 1, free: 1 },
+);
+await dashboard.applyAccepted();
+assert.match(
+  dashboard.notice,
+  /MCP server: 1 file\(s\) re-embed, 1 metadata-only\./,
+);
+results.splice(1, 1);
 results.push({
   id: 4,
   action: "move",

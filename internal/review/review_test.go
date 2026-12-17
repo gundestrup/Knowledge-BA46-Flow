@@ -1024,3 +1024,62 @@ func TestApplyTouchesReindexTriggerAfterSuccess(t *testing.T) {
 		t.Fatalf("trigger file: %v %v", st, err)
 	}
 }
+
+// Applied results say whether the MCP server will re-embed the written file:
+// a graph-only frontmatter edit is free, a body edit is not.
+func TestApplyReportsServerImpact(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	db, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "km.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sources := map[string]string{
+		"graph.md": "---\ntitle: Graph\n---\n# Graph\n\nBody stays.\n",
+		"body.md":  "---\ntitle: Body\n---\n# Body\n\nOriginal sentence.\n",
+	}
+	proposed := map[string]string{
+		"graph.md": "---\ntitle: Graph\nrelated: [body.md]\n---\n# Graph\n\nBody stays.\n",
+		"body.md":  "---\ntitle: Body\n---\n# Body\n\nOriginal sentence. Plus one more sentence.\n",
+	}
+	for name, content := range sources {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(content))
+		doc := database.Document{Path: name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content)), TagsJSON: "[]"}
+		if _, err := db.UpsertScanned(ctx, doc, "scan"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveAnalysis(ctx, doc, "test-model", "t", "", nil, []database.Suggestion{
+			{Action: "expand", ProposedContent: proposed[name]},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := db.PendingSuggestions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range pending {
+		if err := db.Decide(ctx, s.ID, "accepted", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := config.Config{RepositoryPath: repo, TrashDirectory: ".kbm-trash", WriteScope: "all"}
+	results, err := Apply(ctx, c, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	impact := map[string]string{}
+	for _, r := range results {
+		if r.Error != "" {
+			t.Fatalf("apply failed: %+v", r)
+		}
+		impact[r.DocumentPath] = r.ServerImpact
+	}
+	if impact["graph.md"] != "free" || impact["body.md"] != "reembed" {
+		t.Fatalf("server impact = %+v, want graph.md free and body.md reembed", impact)
+	}
+}

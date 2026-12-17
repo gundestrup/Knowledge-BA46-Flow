@@ -30,28 +30,46 @@ scanner, review and server passes).
 The §7 regression test is now named
 `TestCatalogIndexEditDoesNotFanOutBodyLinkDependents`.
 
+### Done since the audit (Unreleased)
+
+1. **Per-document dry-run explanations** — the estimate returns
+   `dependent_details` (path, cause, trigger detail with edge kind and
+   add/remove, evidence version, secondary causes); `analyze --dry-run` and the
+   dashboard show it. Candidate rank and cosine/overlap score per trigger are
+   still missing; add them when item 5 below starts.
+2. **Unreadable/unparseable documents** — analysed and found benign, not a
+   loop: such documents fail on their own error path (or, for private documents,
+   are skipped by the sweep), so a stale evidence blob is never evaluated.
+   `restampDoc` declining is now pinned by
+   `TestUnparseableDocumentKeepsEvidenceWithoutDependentLoop`.
+3. **MCP server alignment** — compose pointed at a fork ref that does not
+   resolve (`gundestrup/...#v0.2.1`; the fork has no tags) and at a release
+   older than the semantic content hash. It now builds from upstream `v0.4.0`;
+   `docs/MCP_SERVER.md` records the verified alignment and the re-embed cost
+   table, and a drift test keeps the pin consistent.
+4. **Server impact on apply** — applied results carry `server_impact`
+   (`free`/`reembed`) in the CLI, `/api/apply` and the dashboard.
+5. **Retrieval evaluation toolkit** — `internal/retrievaleval` (Recall@k,
+   graded nDCG@k, MRR@k, RRF helper, judgments loader). Not yet wired to
+   `rankCandidates`.
+
 ### Not implemented (recommended order)
 
-1. ~~**Per-document dry-run explanations**~~ — **done (Unreleased).** The
-   estimate returns `dependent_details` (path, cause, trigger detail with
-   edge kind and add/remove, evidence version, secondary causes). Still
-   missing for projection measurement: candidate rank and cosine/overlap
-   score per trigger. Add them when item 5 starts.
-2. **Unreadable/unparseable documents keep their old evidence.** `restampDoc`
-   returns `""` on a read or parse error (`internal/analyzer/evidence.go:1041`),
-   so such a document can still loop. Recommendation: cover it with a test and,
-   if it can recur, stamp a marker so it neither requeues nor claims fresh
-   evidence. Small, self-contained fix.
-3. **Re-measure the 51 legacy inbound dependents** after a real post-v3 run
-   (stable repeat dry-run). If they converge, close that item; no further
-   migration code is needed, and do not blanket-restamp.
-4. **Retrieval evaluation harness** — a small local set of changed-note →
-   relevant-candidate judgments, scoring Recall@16/nDCG@16 for the current
-   ranker against RRF/over-fetch variants. No RRF or eval code exists yet.
-   Measure before changing prompt candidates; do not expect queue savings.
-5. **Projection precision measurement** for entity-source and embedding arms,
+1. **Re-measure the 51 legacy inbound dependents** after a real post-v3 run
+   (stable repeat dry-run, now available as `analyze --dry-run`). If they
+   converge, close that item; no further migration code is needed, and do not
+   blanket-restamp.
+2. **Wire the evaluation toolkit to the ranker.** Build a small local labeled
+   corpus of changed-note → relevant-candidate judgments and a harness that
+   scores `rankCandidates` against RRF/over-fetch variants at k=16. Measure
+   before changing prompt candidates; do not expect queue savings.
+3. **Projection precision measurement** for entity-source and embedding arms,
    before any corpus-global fan-out budget or deferred no-LLM refresh lane.
-   Needs the labeled corpus from item 4 and the diagnostics from item 1.
+   Needs the labeled corpus from item 2 and per-trigger ranks/scores.
+4. **Server `reindex_status` in the dashboard** — deliberately not built: it
+   needs an MCP HTTP client, the bearer token in KBM-flow's configuration and a
+   running server to test against. Revisit only if long refreshes become a
+   recurring problem.
 
 ### Not implemented and probably not worth doing
 
@@ -74,7 +92,7 @@ The §7 regression test is now named
 - Sections 1–9 and 12 are a historical record; only §0 and §10 are current.
 - The `smarter-evidence-dependents` branch referenced in §12 no longer exists;
   its work is on `main`.
-- Once items 1–3 are done, move this file's findings into `CHANGELOG.md` and
+- Once the remaining items are done, move this file's findings into `CHANGELOG.md` and
   `docs/FUNCTIONS.md` and delete it.
 
 Historical production-copy measurements on the earlier branch state were
@@ -500,16 +518,16 @@ Status as of 2026-12-17 (details and ordering in §0):
 - [x] Verify the MCP reindex trigger fires only after an apply batch, not while
       analysis mutates the queue — confirmed in `internal/review/review.go`,
       covered by `TestApplyTouchesReindexTriggerAfterSuccess`.
+- [x] Per-document dry-run explanations (`dependent_details`, `analyze
+--dry-run`). Projection ranks and scores are not yet included.
+- [x] Unreadable/unparseable documents: benign, pinned by a test.
+- [x] Evaluation toolkit (`internal/retrievaleval`); wiring to the ranker is
+      open.
 - [ ] Re-measure the 51 legacy inbound dependents after a real post-v3 run.
       Only restamp old path-only records if historical edge kinds can be
       proved; otherwise accept the one-time conservative convergence.
-- [x] Per-document dry-run explanations (`dependent_details`): primary and
-      secondary causes, trigger paths, inbound edge deltas. Projection ranks
-      and scores are not yet included.
-- [ ] Unreadable/unparseable documents still keep their old evidence record
-      (`restampDoc` returns `""`); add a test and decide on a marker.
-- [ ] Retrieval evaluation (Recall@16/nDCG@16, RRF/over-fetch variants) for the
-      FTS5 arm and any hybrid reranking. Not expected to cut the queue.
+- [ ] Evaluate FTS5 and any hybrid reranking with candidate-recall metrics
+      (needs the labeled corpus). Not expected to cut the queue.
 - [ ] Measure entity-source and embedding projection precision on a labeled
       local corpus before adding a global fan-out budget or deferred-refresh
       lane.

@@ -42,6 +42,17 @@ go test -race ./...
 go build ./...
 ```
 
+## Retrieval evaluation toolkit
+
+`internal/retrievaleval` scores a candidate ranker against hand-labeled
+judgments (`[{"query": "notes/a.md", "relevant": {"notes/b.md": 3}}]`, grades
+1-3) with Recall@k, graded nDCG@k and MRR@k, and provides a Reciprocal Rank
+Fusion helper using the MCP server's constant (c=60). Its tests use hand-computed
+values and need no model or corpus. It is not yet wired to the analyzer's
+`rankCandidates`: comparing the current arm blend with RRF or over-fetch
+variants still needs a local labeled corpus and a small harness around the
+ranker. A better ranking is not expected to shrink the analysis queue.
+
 ## Production snapshot replay
 
 An explicit opt-in test reuses real stored proposals without changing the

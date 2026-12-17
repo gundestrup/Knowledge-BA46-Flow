@@ -2606,6 +2606,67 @@ func TestEstimateExplainsEachDependent(t *testing.T) {
 	}
 }
 
+// A document the sweep cannot read or parse has no evidence to rebuild from:
+// restampDoc declines without error and the sweep never selects it as a
+// dependent, so a stale recorded evidence blob cannot make it loop. It stays
+// on the direct error path until its content is repaired, which is a content
+// change and therefore a normal direct requeue.
+func TestUnparseableDocumentKeepsEvidenceWithoutDependentLoop(t *testing.T) {
+	c, db := setup(t)
+	writeDoc(t, c.RepositoryPath, "fragile.md", "# Fragile\n\nA note that will break.\n")
+	writeDoc(t, c.RepositoryPath, "other.md", "# Other\n\nUnrelated gardening notes.\n")
+	if _, err := scanner.Scan(t.Context(), c, db); err != nil {
+		t.Fatal(err)
+	}
+	reply := `{"title":"Note","summary":"Summary","tags":["x"],"obsolete":false,"suggestions":[]}`
+	if _, err := RunProgress(t.Context(), c, db, Generators{Analysis: &fakeLLM{reply: reply}}, RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	recorded := func() string {
+		var raw string
+		if err := db.QueryRow(`SELECT analysis_evidence_json FROM documents WHERE path='fragile.md'`).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	before := recorded()
+
+	writeDoc(t, c.RepositoryPath, "fragile.md", "---\ntitle: go build: error obtaining VCS status: exit 128\n---\n# Fragile\n")
+	if _, err := scanner.Scan(t.Context(), c, db); err != nil {
+		t.Fatal(err)
+	}
+	models, err := resolveRunModels(c, RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPipeline(t.Context(), c, db, Generators{}, RunOptions{}, models, false)
+	if err := p.loadCorpus(); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := p.restampDoc(docByPath(t, db, "fragile.md"))
+	if err != nil || fresh != "" {
+		t.Fatalf("restampDoc on unparseable content = (%q, %v), want (\"\", nil)", fresh, err)
+	}
+	if _, err := p.restampDoc(database.Document{Path: "missing.md"}); err != nil {
+		t.Fatalf("restampDoc on an unreadable path must decline quietly: %v", err)
+	}
+
+	// Several runs: the broken document errors on its own, never as a
+	// dependent, and its recorded evidence is left exactly as it was.
+	for i := 0; i < 3; i++ {
+		res, err := RunProgress(t.Context(), c, db, Generators{Analysis: &fakeLLM{reply: reply}}, RunOptions{})
+		if err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		if res.Dependents != 0 {
+			t.Fatalf("run %d queued dependents for an unparseable document: %+v", i, res)
+		}
+	}
+	if after := recorded(); after != before {
+		t.Fatalf("unparseable document's evidence changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
 // Secondary causes list the other seed-driven arms that also select a
 // document, without repeating the primary cause class.
 func TestExplainDependentListsSecondaryCauses(t *testing.T) {

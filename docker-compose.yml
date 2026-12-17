@@ -13,10 +13,13 @@
 # mtime change up and reindexes — no manual `kb reindex` needed.
 services:
   mcp-server:
-    # Latest stable tag; switch to a local checkout for development:
+    # Aligned release: v0.4.0 (301fa2e, 2026-12-12) — see
+    # docs/MCP_SERVER.md. Upstream publishes the release tags; the
+    # gundestrup fork carries none, so do not point this at the fork's tag.
+    # Switch to a local checkout for development:
     #   build: ../knowledge-base-mcp-server
     build:
-      context: https://github.com/gundestrup/knowledge-base-mcp-server.git#v0.2.1
+      context: https://github.com/jeanibarz/knowledge-base-mcp-server.git#v0.4.0
     user: "1000:1000"
     env_file: .env
     environment:

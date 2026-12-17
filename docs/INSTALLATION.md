@@ -74,8 +74,9 @@ Run:
 ## Docker
 
 `docker-compose.yml` runs the complete stack: this program plus the
-knowledge-base-mcp-server (built from the `v0.2.1` tag; point
-`build.context` at a local checkout for development). Both containers mount
+knowledge-base-mcp-server (built from the upstream `v0.4.0` tag; see
+`docs/MCP_SERVER.md` for the alignment record; point `build.context` at a
+local checkout for development). Both containers mount
 `./data/knowledge` (your markdown shelves) and their own state directories,
 so the corpus, FAISS indexes and SQLite state live outside the images.
 Both run as `user: "1000:1000"` — set that to your host uid:gid if it

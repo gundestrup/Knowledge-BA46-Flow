@@ -1182,6 +1182,16 @@ window.knowledgeDashboard = () => ({
           Blocked: blocked,
         },
       );
+      const impact = this.serverImpactSummary(results);
+      if (impact.reembed + impact.free > 0) {
+        this.notice +=
+          " " +
+          this.t(
+            "ui.kb.apply_server_impact",
+            "MCP server: {{.Reembed}} file(s) re-embed, {{.Free}} metadata-only.",
+            { Reembed: impact.reembed, Free: impact.free },
+          );
+      }
       const trigger = results.find(
         (result) => result.action === "reindex-trigger",
       );
@@ -1211,6 +1221,20 @@ window.knowledgeDashboard = () => ({
         .length,
       blocked: suggestions.filter((result) => result.status === "blocked")
         .length,
+    };
+  },
+
+  // How many applied files the MCP server re-embeds versus sees as free
+  // metadata-only edits (docs/MCP_SERVER.md). Advisory; the trigger fires
+  // either way.
+  serverImpactSummary(results) {
+    const applied = results.filter(
+      (result) => result.applied && result.action !== "reindex-trigger",
+    );
+    return {
+      reembed: applied.filter((result) => result.server_impact === "reembed")
+        .length,
+      free: applied.filter((result) => result.server_impact === "free").length,
     };
   },
 
