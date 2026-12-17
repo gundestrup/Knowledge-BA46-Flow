@@ -231,6 +231,28 @@ assert.match(
   dashboard.estimateLines()[0],
   /^analyze: 2 document\(s\) queued \+1 unchanged.*3 total$/,
 );
+// Per-document dependent explanations are built in methods, not template
+// expressions, because the Alpine CSP build cannot parse `?.` or `+`.
+assert.equal(dashboard.hasEstimateDependents(), false);
+dashboard.estimate = {
+  pending: { analyze: 1 },
+  dependents: 1,
+  analyze_total: 2,
+  dependent_details: [
+    {
+      path: "a.md",
+      detail: "new inbound reference",
+      evidence_version: 3,
+      also: ["embedding neighbor changed: b.md"],
+    },
+  ],
+};
+assert.equal(dashboard.hasEstimateDependents(), true);
+assert.match(dashboard.estimateDependentsTitle(), /\(1\)$/);
+assert.equal(
+  dashboard.dependentText(dashboard.estimateDependents()[0]),
+  "new inbound reference [evidence v3] (also: embedding neighbor changed: b.md)",
+);
 // A failed estimate surfaces the error and clears stale numbers.
 dashboard.requestJSON = async () => {
   throw new Error("boom");

@@ -372,6 +372,33 @@ window.knowledgeDashboard = () => ({
     return lines;
   },
 
+  // The Alpine CSP build parses only simple expressions, so the per-document
+  // dependent list is assembled here rather than in the template.
+  estimateDependents() {
+    return this.estimate?.dependent_details || [];
+  },
+
+  hasEstimateDependents() {
+    return this.estimateDependents().length > 0;
+  },
+
+  estimateDependentsTitle() {
+    return this.t(
+      "ui.kb.estimate_dependent_details",
+      "Why unchanged notes are queued ({{.Count}})",
+      { Count: this.estimateDependents().length },
+    );
+  },
+
+  dependentText(dependent) {
+    let text = `${dependent.detail} [${this.t("ui.kb.estimate_evidence", "evidence")} v${dependent.evidence_version}]`;
+    const also = dependent.also || [];
+    if (also.length > 0) {
+      text += ` (${this.t("ui.kb.estimate_also", "also")}: ${also.join("; ")})`;
+    }
+    return text;
+  },
+
   estimateWarnings() {
     return this.estimate?.warnings || [];
   },
