@@ -54,6 +54,8 @@
   "// validate": "exempt paths skip frontmatter/index requirements in `KBM-flow validate`",
   "reindex_trigger_path": ".reindex-trigger",
   "mcp_server": "knowledge-base-mcp-server",
+  "// mcp_url": "optional MCP streamable-HTTP endpoint for the dashboard reindex_status panel; token comes from MCP_AUTH_TOKEN env/.env",
+  "mcp_url": "",
   "validate": {
     "exempt": ["README.md"]
   },

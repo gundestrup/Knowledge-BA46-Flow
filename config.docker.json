@@ -18,5 +18,6 @@
   "trash_directory": ".kbm-trash",
   "http_addr": "0.0.0.0:8080",
   "mcp_server": "knowledge-base-mcp-server",
+  "mcp_url": "http://mcp-server:8080/mcp",
   "reindex_trigger_path": ".reindex-trigger"
 }

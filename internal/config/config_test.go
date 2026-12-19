@@ -325,6 +325,69 @@ func TestLoadEnvironmentOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadMCPStatusConfig(t *testing.T) {
+	t.Setenv("MCP_AUTH_TOKEN", "shared-secret")
+	values := requiredConfig()
+	values["mcp_url"] = "http://127.0.0.1:8081/mcp"
+	c, err := Load(writeConfig(t, values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MCPURL != "http://127.0.0.1:8081/mcp" || c.MCPAuthToken != "shared-secret" {
+		t.Fatalf("mcp config = url %q token %q", c.MCPURL, c.MCPAuthToken)
+	}
+
+	t.Setenv("MCP_AUTH_TOKEN", "")
+	values["mcp_url"] = "http://127.0.0.1:8081/mcp"
+	if _, err := Load(writeConfig(t, values)); err == nil || !strings.Contains(err.Error(), "MCP_AUTH_TOKEN") {
+		t.Fatalf("missing token accepted: %v", err)
+	}
+
+	t.Setenv("MCP_AUTH_TOKEN", "shared-secret")
+	for _, bad := range []string{"ftp://host/mcp", "not-a-url", "/relative", "http://[::1"} {
+		values["mcp_url"] = bad
+		if _, err := Load(writeConfig(t, values)); err == nil || !strings.Contains(err.Error(), "mcp_url") {
+			t.Fatalf("invalid mcp_url %q accepted: %v", bad, err)
+		}
+	}
+
+	t.Setenv("KBM_MCP_URL", "https://mcp.example/mcp")
+	values = requiredConfig()
+	c, err = Load(writeConfig(t, values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MCPURL != "https://mcp.example/mcp" {
+		t.Fatalf("KBM_MCP_URL override = %q", c.MCPURL)
+	}
+}
+
+func TestLoadMCPStatusTokenFromDotEnvNotJSON(t *testing.T) {
+	t.Setenv("MCP_AUTH_TOKEN", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("MCP_AUTH_TOKEN=dotenv-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	values := requiredConfig()
+	values["mcp_url"] = "http://127.0.0.1:8081/mcp"
+	values["mcp_auth_token"] = "json-secret-must-be-ignored"
+	data, err := json.Marshal(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MCPAuthToken != "dotenv-secret" {
+		t.Fatalf("MCPAuthToken = %q, want .env value only", c.MCPAuthToken)
+	}
+}
+
 func TestLoadRejectsTriggerPathEscapes(t *testing.T) {
 	for _, bad := range []string{"../outside", "/abs/path", "a/../../b"} {
 		values := requiredConfig()

@@ -110,7 +110,12 @@ server's next refresh is cheap on v0.4.0 and still advances its byte-hash
 sidecars, and the classification depends on `FRONTMATTER_EXTRAS_WIRE_VISIBLE`
 being off, which KBM-flow cannot observe.
 
-KBM-flow does not query the server's `reindex_status` tool. That would need an
-MCP HTTP client, the bearer token in KBM-flow's configuration, and a running
-server to test against; the server's own `kb doctor` and `reindex_status`
-remain the place to inspect a long refresh.
+KBM-flow can display the server's `reindex_status` tool in the dashboard when
+`mcp_url` is set to the server's streamable-HTTP endpoint (for example
+`http://127.0.0.1:8081/mcp`, or `http://mcp-server:8080/mcp` in compose).
+`GET /api/mcp/reindex-status` performs the MCP initialize handshake, sends the
+bearer `MCP_AUTH_TOKEN` from the environment or `.env`, calls `reindex_status`
+and closes the session; the dashboard shows lock, mutation-refresh and
+last-index-update state with a manual refresh button. With `mcp_url` unset the
+panel stays hidden. The server's own `kb doctor` and `reindex_status` remain
+the detailed inspection path for a long refresh.

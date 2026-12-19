@@ -67,6 +67,34 @@ superseded, or apply-failed). Powers the cumulative progress chart on
 `/knowledge`, where the review-backlog line is `suggestions − handled` — an
 approximation of suggestions still awaiting review on each date.
 
+### `GET /api/mcp/reindex-status`
+
+Read-only proxy for the MCP server's `reindex_status` tool, used by the
+dashboard's "MCP server index" panel. When `mcp_url` is unset the response is
+`{"enabled": false}`. When configured, KBM-flow performs the MCP streamable-HTTP
+initialize handshake, calls `reindex_status` with the bearer
+`MCP_AUTH_TOKEN`, closes the session, and returns `200` with `enabled`,
+`available` and either `status` (the server payload) or `error`; the token is
+never echoed.
+
+```json
+{
+  "enabled": true,
+  "available": true,
+  "status": {
+    "model_id": "embeddinggemma:300m",
+    "write_lock": { "held": false },
+    "mutation_refresh": { "state": "idle" },
+    "last_index_update": {
+      "status": "success",
+      "files_changed": 2,
+      "warning_count": 0,
+      "failure_count": 0
+    }
+  }
+}
+```
+
 ### `GET /api/suggestions?status=pending`
 
 Suggestions filtered by status. `status` may be `pending`, `accepted`,
@@ -293,7 +321,8 @@ lists the same dependents one by one, sorted by `path`: `cause` is the primary
 class counted in `dependent_reasons`, `detail` is the first-hit reason naming the
 trigger path or inbound edge delta (`path[kind]`), `evidence_version` is the
 recorded evidence format (`0` means no parseable record, so the heuristic sweep
-applied), and `also` lists other seed-driven arms that would select the same
+applied), `triggers` lists scored seed-driven arms with `detail`, `rank`,
+`mentions`, `cosine` and `overlap`, and `also` lists other seed-driven arms that would select the same
 note (new inbound reference, entity source, embedding neighbor, removed inbound
 reference). `also` is a lower bound: the evidence-overlap arms stop at their
 first hit. Graph-edge additions,

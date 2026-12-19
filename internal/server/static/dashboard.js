@@ -97,6 +97,8 @@ window.knowledgeDashboard = () => ({
   externalDefault: "",
   estimate: null,
   estimating: false,
+  reindexStatus: null,
+  reindexLoading: false,
   async init() {
     await Promise.all([
       this.loadI18n(),
@@ -106,7 +108,95 @@ window.knowledgeDashboard = () => ({
       this.refreshJobs(),
       this.loadModels(),
       this.loadProgress(),
+      this.loadReindexStatus(),
     ]);
+  },
+
+  async loadReindexStatus() {
+    this.reindexLoading = true;
+    try {
+      this.reindexStatus = await this.requestJSON("/api/mcp/reindex-status");
+    } catch (error) {
+      this.reindexStatus = {
+        enabled: true,
+        available: false,
+        error: error.message,
+      };
+    } finally {
+      this.reindexLoading = false;
+    }
+  },
+
+  reindexEnabled() {
+    return Boolean(this.reindexStatus?.enabled);
+  },
+
+  mcpStatusLines() {
+    const state = this.reindexStatus;
+    if (!state?.enabled) return [];
+    if (!state.available) {
+      return [
+        this.t(
+          "ui.kb.mcp_status_unavailable",
+          "Index status unavailable: {{.Error}}",
+          { Error: state.error || "unknown error" },
+        ),
+      ];
+    }
+    const status = state.status || {};
+    const lines = [
+      this.t("ui.kb.mcp_status_model", "Model: {{.Model}}", {
+        Model: status.model_id || "—",
+      }),
+    ];
+    if (status.write_lock?.held) {
+      lines.push(
+        this.t("ui.kb.mcp_status_lock_held", "Index write lock: held"),
+      );
+    } else {
+      lines.push(
+        this.t("ui.kb.mcp_status_lock_free", "Index write lock: free"),
+      );
+    }
+    const refreshState = status.mutation_refresh?.state;
+    if (refreshState) {
+      lines.push(
+        this.t(
+          "ui.kb.mcp_status_refresh_state",
+          "Mutation refresh: {{.State}}",
+          { State: refreshState },
+        ),
+      );
+    }
+    const last = status.last_index_update;
+    if (last) {
+      lines.push(
+        this.t(
+          "ui.kb.mcp_status_last_update",
+          "Last update: {{.Status}} ({{.Changed}} changed, {{.Warnings}} warnings, {{.Failures}} failures)",
+          {
+            Status: last.status || "?",
+            Changed: last.files_changed || 0,
+            Warnings: last.warning_count || 0,
+            Failures: last.failure_count || 0,
+          },
+        ),
+      );
+    }
+    const contextual = status.contextual_progress;
+    if (contextual) {
+      lines.push(
+        this.t(
+          "ui.kb.mcp_status_contextual",
+          "Contextual prefaces: {{.Pending}} pending, {{.Failed}} failed",
+          {
+            Pending: contextual.files_pending || 0,
+            Failed: contextual.chunks_failed || 0,
+          },
+        ),
+      );
+    }
+    return lines;
   },
 
   ...window.kbm,
@@ -1020,7 +1110,10 @@ window.knowledgeDashboard = () => ({
       // startOperation promises the page will refresh when it finishes.
       if (this.busy || wasBusy) {
         await this.refreshData();
-        if (!this.busy) this.notice = "";
+        if (!this.busy) {
+          this.notice = "";
+          this.loadReindexStatus();
+        }
       }
     } catch (error) {
       // Once the server is stopping, poll failures are expected — don't
@@ -1230,6 +1323,7 @@ window.knowledgeDashboard = () => ({
         );
       }
       await this.refreshData();
+      await this.loadReindexStatus();
     } catch (error) {
       this.error = error.message;
     } finally {

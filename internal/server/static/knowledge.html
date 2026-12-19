@@ -693,6 +693,25 @@
                   x-text="busy ? t('ui.kb.status_busy', 'A background operation is running') : t('ui.kb.status_idle', 'Nothing runs until you start it')"
                 ></span>
               </p>
+              <div x-show="reindexEnabled()" x-cloak class="mt-3">
+                <p
+                  class="label is-small"
+                  x-text="t('ui.kb.mcp_status_title', 'MCP server index')"
+                ></p>
+                <template x-for="line in mcpStatusLines()" :key="line">
+                  <p class="is-size-7 has-text-grey mb-1" x-text="line"></p>
+                </template>
+                <button
+                  type="button"
+                  class="button is-light is-small mt-1"
+                  :disabled="reindexLoading"
+                  @click="loadReindexStatus()"
+                >
+                  <span
+                    x-text="reindexLoading ? t('ui.kb.mcp_status_refreshing', 'Refreshing…') : t('ui.kb.mcp_status_refresh', 'Refresh index status')"
+                  ></span>
+                </button>
+              </div>
             </div>
           </section>
 

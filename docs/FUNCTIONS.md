@@ -362,7 +362,9 @@ API's `dependent_reasons` field is read-only: it previews the same evidence
 sweep as execution, but does not restamp evidence or acknowledge removal
 generations. Its `dependent_details`
 field names every dependent individually (primary cause, trigger path or edge
-delta, recorded evidence version, secondary causes) and the dashboard shows it
+delta, recorded evidence version, scored trigger ranks/cosine/overlap/mentions,
+secondary causes); `analyze --dry-run` prints the trigger scores, the API
+exposes them under `triggers`, and the dashboard lists the same dependents
 under the estimate, so a queue can be audited note by note before running.
 Entity-name matching weighs rarity — a filename word present in more than
 ~2% of the corpus never becomes an alias. The embedding arm is

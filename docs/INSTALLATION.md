@@ -110,7 +110,9 @@ and firewall-protected.
 
 `config.docker.json` sets `reindex_trigger_path` to `.reindex-trigger` and
 compose points the MCP server's `REINDEX_TRIGGER_PATH` at the same file
-inside the shelf. After each successful apply batch, KBM-flow truncates the
+inside the shelf. It also sets `mcp_url` to `http://mcp-server:8080/mcp` so the
+dashboard's "MCP server index" panel can query the read-only `reindex_status`
+tool with the shared `MCP_AUTH_TOKEN`. After each successful apply batch, KBM-flow truncates the
 file; the server's mtime watcher picks that up and reindexes — no manual
 `kb reindex` needed. The file is a dotfile inside the shelf: both scanners
 skip dot-prefixed entries, and the path stays inside KBM-flow's `os.Root`

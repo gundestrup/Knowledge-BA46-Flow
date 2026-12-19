@@ -26,10 +26,37 @@ func printAnalyzeEstimate(w io.Writer, est analyzer.Estimate) {
 	}
 	for _, ex := range est.DependentDetails {
 		line := fmt.Sprintf("  %s: %s [evidence v%d]", ex.Path, ex.Detail, ex.EvidenceVersion)
+		if len(ex.Triggers) > 0 {
+			parts := make([]string, 0, len(ex.Triggers))
+			for _, trigger := range ex.Triggers {
+				parts = append(parts, triggerScoreText(trigger))
+			}
+			line += " (scores: " + strings.Join(parts, "; ") + ")"
+		}
 		if len(ex.Also) > 0 {
 			line += " (also: " + strings.Join(ex.Also, "; ") + ")"
 		}
 		fmt.Fprintln(w, line)
 	}
 	fmt.Fprintln(w, "Counts use the latest scan snapshot; a real run scans first and may differ. No models were called and nothing was written.")
+}
+
+func triggerScoreText(trigger analyzer.DependentTrigger) string {
+	var parts []string
+	if trigger.Rank > 0 {
+		parts = append(parts, fmt.Sprintf("rank #%d", trigger.Rank))
+	}
+	if trigger.Mentions > 0 {
+		parts = append(parts, fmt.Sprintf("%d mentions", trigger.Mentions))
+	}
+	if trigger.Cosine > 0 {
+		parts = append(parts, fmt.Sprintf("cosine %.2f", trigger.Cosine))
+	}
+	if trigger.Overlap > 0 {
+		parts = append(parts, fmt.Sprintf("overlap %.2f", trigger.Overlap))
+	}
+	if len(parts) == 0 {
+		return trigger.Detail
+	}
+	return trigger.Detail + " " + strings.Join(parts, ", ")
 }

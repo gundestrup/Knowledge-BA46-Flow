@@ -1357,6 +1357,10 @@ func TestEntitySourceProjectionCapsPromptVisibleFanout(t *testing.T) {
 		if trigger.source != "changed-source.md" || trigger.reason != "entity source changed" {
 			t.Fatalf("%s has unexpected trigger %+v", path, trigger)
 		}
+		if trigger.rank < 1 || trigger.rank > evidenceNeighborLimit || trigger.mentions < 1 ||
+			trigger.cosine < 0 || trigger.cosine > 1 || trigger.overlap < 0 || trigger.overlap > 1 {
+			t.Fatalf("%s has invalid rank/score fields: %+v", path, trigger)
+		}
 	}
 }
 
@@ -1419,8 +1423,12 @@ func TestSelectEntitySourceDependentsKeepsTopRankedConsumers(t *testing.T) {
 	}
 	for i := 0; i < evidenceNeighborLimit; i++ {
 		path := fmt.Sprintf("consumer-%02d.md", i)
-		if _, ok := selected[path]; !ok {
+		trigger, ok := selected[path]
+		if !ok {
 			t.Fatalf("top-mentioned %s dropped from bounded selection", path)
+		}
+		if trigger.rank != i+1 || trigger.mentions != 100-i {
+			t.Fatalf("%s trigger = %+v, want rank %d mentions %d", path, trigger, i+1, 100-i)
 		}
 	}
 	for i := evidenceNeighborLimit; i < evidenceNeighborLimit+4; i++ {
@@ -2672,9 +2680,13 @@ func TestUnparseableDocumentKeepsEvidenceWithoutDependentLoop(t *testing.T) {
 func TestExplainDependentListsSecondaryCauses(t *testing.T) {
 	p := &pipeline{}
 	seeds := &sweepSeeds{
-		inboundNew:   map[string]bool{"doc.md": true},
-		related:      map[string]string{"doc.md": "changed.md"},
-		entitySource: map[string]entitySourceTrigger{"doc.md": {source: "alias.md", reason: "entity source changed"}},
+		inboundNew: map[string]bool{"doc.md": true},
+		related: map[string]embeddingTrigger{"doc.md": {
+			source: "changed.md", rank: 2, cosine: 0.82,
+		}},
+		entitySource: map[string]entitySourceTrigger{"doc.md": {
+			source: "alias.md", reason: "entity source changed", rank: 1, mentions: 3, cosine: 0.75, overlap: 0.2,
+		}},
 	}
 	ex := p.explainDependent(database.Document{Path: "doc.md"}, "new inbound reference", seeds)
 	if ex.Cause != "new inbound reference" || ex.EvidenceVersion != 0 {
@@ -2683,6 +2695,15 @@ func TestExplainDependentListsSecondaryCauses(t *testing.T) {
 	want := []string{"entity source changed: alias.md", "embedding neighbor changed: changed.md"}
 	if !slices.Equal(ex.Also, want) {
 		t.Fatalf("also=%v want %v", ex.Also, want)
+	}
+	if len(ex.Triggers) != 2 {
+		t.Fatalf("triggers=%+v, want entity and embedding scores", ex.Triggers)
+	}
+	if got := ex.Triggers[0]; got.Detail != want[0] || got.Rank != 1 || got.Mentions != 3 || got.Cosine != 0.75 || got.Overlap != 0.2 {
+		t.Fatalf("entity trigger=%+v", got)
+	}
+	if got := ex.Triggers[1]; got.Detail != want[1] || got.Rank != 2 || got.Cosine != 0.82 {
+		t.Fatalf("embedding trigger=%+v", got)
 	}
 }
 

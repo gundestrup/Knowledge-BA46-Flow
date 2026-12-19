@@ -1261,23 +1261,7 @@ func visibleCandidates(docPath string, all []database.Document, visible map[stri
 // frontmatter already links to, then path order. Returns at most limit
 // entries.
 func rankCandidates(docPath string, fm map[string]any, candidates []database.Document, docSig []uint64, sigs map[string][]uint64, docEmb []float32, embeds map[string][]float32, mentions map[string][]entityMention, lexical map[string]float64, limit int) []candidate {
-	docDir := filepath.ToSlash(filepath.Dir(docPath))
-	linked := map[string]bool{}
-	for _, l := range frontmatter.GraphLinkTargets(fm) {
-		linked[filepath.ToSlash(strings.TrimSpace(l))] = true
-	}
-	scored := make([]candidate, 0, len(candidates))
-	for _, d := range candidates {
-		scored = append(scored, candidate{
-			doc:      d,
-			sim:      similarity.Estimate(docSig, sigs[d.Path]),
-			rel:      similarity.Cosine(docEmb, embeds[d.Path]),
-			lexical:  lexical[d.Path],
-			mentions: mentions[d.Path],
-			sameDir:  filepath.ToSlash(filepath.Dir(d.Path)) == docDir,
-			linked:   linked[d.Path],
-		})
-	}
+	scored := scoreCandidates(docPath, fm, candidates, docSig, sigs, docEmb, embeds, mentions, lexical)
 	slices.SortStableFunc(scored, func(a, b candidate) int {
 		if c := cmp.Compare(len(b.mentions), len(a.mentions)); c != 0 {
 			return c
@@ -1314,6 +1298,30 @@ func rankCandidates(docPath string, fm map[string]any, candidates []database.Doc
 	})
 	if len(scored) > limit {
 		scored = scored[:limit]
+	}
+	return scored
+}
+
+// scoreCandidates computes each candidate's ranking signals without ordering
+// them. rankCandidates applies the production ordering; evaluation harnesses
+// reuse the same signals to measure alternative rankers against it.
+func scoreCandidates(docPath string, fm map[string]any, candidates []database.Document, docSig []uint64, sigs map[string][]uint64, docEmb []float32, embeds map[string][]float32, mentions map[string][]entityMention, lexical map[string]float64) []candidate {
+	docDir := filepath.ToSlash(filepath.Dir(docPath))
+	linked := map[string]bool{}
+	for _, l := range frontmatter.GraphLinkTargets(fm) {
+		linked[filepath.ToSlash(strings.TrimSpace(l))] = true
+	}
+	scored := make([]candidate, 0, len(candidates))
+	for _, d := range candidates {
+		scored = append(scored, candidate{
+			doc:      d,
+			sim:      similarity.Estimate(docSig, sigs[d.Path]),
+			rel:      similarity.Cosine(docEmb, embeds[d.Path]),
+			lexical:  lexical[d.Path],
+			mentions: mentions[d.Path],
+			sameDir:  filepath.ToSlash(filepath.Dir(d.Path)) == docDir,
+			linked:   linked[d.Path],
+		})
 	}
 	return scored
 }

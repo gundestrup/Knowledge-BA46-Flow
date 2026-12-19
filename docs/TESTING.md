@@ -48,10 +48,48 @@ go build ./...
 judgments (`[{"query": "notes/a.md", "relevant": {"notes/b.md": 3}}]`, grades
 1-3) with Recall@k, graded nDCG@k and MRR@k, and provides a Reciprocal Rank
 Fusion helper using the MCP server's constant (c=60). Its tests use hand-computed
-values and need no model or corpus. It is not yet wired to the analyzer's
-`rankCandidates`: comparing the current arm blend with RRF or over-fetch
-variants still needs a local labeled corpus and a small harness around the
-ranker. A better ranking is not expected to shrink the analysis queue.
+values and need no model or corpus.
+
+`TestRankCandidatesRetrievalEvaluation` in `internal/analyzer` wires the
+toolkit to the real `rankCandidates` path on a committed synthetic labeled
+corpus (`internal/analyzer/testdata/retrieval-eval/`, 40 notes in five topic
+clusters and 11 graded changed-note judgments). It builds the same candidate
+signals as analysis (similarity sketches, deterministic fixture embeddings,
+entity mentions and the SQLite FTS5 lexical ranker) and compares the current
+blend with deeper lexical over-fetch and RRF over-fetch variants (c=60) at
+k=16:
+
+```bash
+go test ./internal/analyzer -run TestRankCandidatesRetrievalEvaluation -v
+```
+
+Latest measurement (2026-12-19): current blend recall@16=0.909, nDCG@16=0.886,
+MRR@16=1.000; RRF over-fetch (4x/10x) recall@16=1.000, nDCG@16=0.843,
+MRR@16=0.909; lexical 10x over-fetch matched the current blend. RRF traded
+ranking order for a little recall on this synthetic fixture, so production
+ranking behavior was left unchanged. The fixture embeddings are deterministic
+hashed-token vectors, not the production embedder; absolute scores are not
+production retrieval quality. A better ranking is not expected to shrink the
+analysis queue.
+
+`TestProjectionPrecisionOnLabeledCorpus` in the same package measures the
+entity-source and embedding-neighbor projection arms over the same 40-note
+corpus and 11 judgments, using the real scan/analysis pipeline and projection
+selection code with fixture embeddings:
+
+```bash
+go test ./internal/analyzer -run TestProjectionPrecisionOnLabeledCorpus -v
+```
+
+Latest measurement (2026-12-19): entity-source selected 70 candidate hits
+across the 11 queries with precision 0.386, recall 0.931, mean relevant rank
+3.96 vs 5.12 for non-relevant, and mean cosine 0.706 vs 0.669; embedding
+selected 26 hits with precision 0.423, recall 0.379, mean relevant rank 2.45
+vs 1.67, and mean cosine 0.770 for both groups. The fixtures use deterministic
+hashed embeddings and a small hand-labeled set, so these are local directional
+measurements rather than production precision. No corpus-global fan-out budget
+or deferred no-LLM refresh lane was added: the existing per-source top-16 cap
+retains relevant context that a tighter global budget could drop.
 
 ## Production snapshot replay
 

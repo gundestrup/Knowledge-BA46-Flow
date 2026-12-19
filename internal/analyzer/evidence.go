@@ -179,7 +179,7 @@ type sweepSeeds struct {
 	directPaths         map[string]bool                // direct queue membership (dependent vs direct)
 	inbound             map[string]bool                // linkers to fm-changed targets (legacy arm)
 	inboundNew          map[string]bool                // linkers to brand-new targets
-	related             map[string]string              // embedding-projection neighbors → trigger doc
+	related             map[string]embeddingTrigger    // embedding-projection neighbors → trigger doc
 	entitySource        map[string]entitySourceTrigger // bounded entity projection
 	removed             map[string]int64               // missing docs → removal generation
 	removedInbound      map[string]int64               // linkers to removed targets → generation
@@ -312,19 +312,33 @@ func (p *pipeline) sweepDocument(doc database.Document, seeds *sweepSeeds) (bool
 	return !seeds.directPaths[doc.Path], nil
 }
 
+// DependentTrigger exposes a seed-driven trigger with its ranking score when
+// the arm computes one (entity-source rank/mentions/cosine/overlap and
+// embedding-neighbor rank/cosine). Detail keeps the human-readable reason.
+type DependentTrigger struct {
+	Detail   string  `json:"detail"`
+	Rank     int     `json:"rank,omitempty"`
+	Mentions int     `json:"mentions,omitempty"`
+	Cosine   float64 `json:"cosine,omitempty"`
+	Overlap  float64 `json:"overlap,omitempty"`
+}
+
 // DependentExplanation says why one unchanged document is in the analysis
 // queue. Cause is the primary class used by the dependent_reasons tally;
 // Detail is the first-hit reason, naming the trigger path or edge delta.
-// Also lists other seed-driven arms that would have selected the same
-// document, so a note queued for two reasons is visible as such. Only arms
-// that are cheap lookups on the sweep seeds are listed; the evidence-overlap
-// arms stop at the first hit, so Also is a lower bound, not a full proof.
+// Triggers carries per-trigger rank and score details for the seed-driven
+// arms when available. Also lists other seed-driven arms that would have
+// selected the same document, so a note queued for two reasons is visible as
+// such. Only arms that are cheap lookups on the sweep seeds are listed; the
+// evidence-overlap arms stop at the first hit, so Also is a lower bound, not a
+// full proof.
 type DependentExplanation struct {
-	Path            string   `json:"path"`
-	Cause           string   `json:"cause"`
-	Detail          string   `json:"detail"`
-	EvidenceVersion int      `json:"evidence_version"`
-	Also            []string `json:"also,omitempty"`
+	Path            string             `json:"path"`
+	Cause           string             `json:"cause"`
+	Detail          string             `json:"detail"`
+	EvidenceVersion int                `json:"evidence_version"`
+	Triggers        []DependentTrigger `json:"triggers,omitempty"`
+	Also            []string           `json:"also,omitempty"`
 }
 
 // explainDependent builds the per-document explanation for a document the
@@ -341,9 +355,16 @@ func (p *pipeline) explainDependent(doc database.Document, detail string, seeds 
 	}
 	if trigger, ok := seeds.entitySource[doc.Path]; ok {
 		others = append(others, trigger.detail())
+		ex.Triggers = append(ex.Triggers, DependentTrigger{
+			Detail: trigger.detail(), Rank: trigger.rank, Mentions: trigger.mentions,
+			Cosine: trigger.cosine, Overlap: trigger.overlap,
+		})
 	}
 	if trigger, ok := seeds.related[doc.Path]; ok {
-		others = append(others, "embedding neighbor changed: "+trigger)
+		others = append(others, trigger.detail())
+		ex.Triggers = append(ex.Triggers, DependentTrigger{
+			Detail: trigger.detail(), Rank: trigger.rank, Cosine: trigger.cosine,
+		})
 	}
 	if seeds.removedInbound[doc.Path] > p.laneRemovalGeneration(doc) {
 		others = append(others, "inbound reference removed")
@@ -813,6 +834,19 @@ func (p *pipeline) embeddingEvidenceFloor() float64 {
 	return scores[int(evidenceFloorQuantile*float64(len(scores)-1))]
 }
 
+// embeddingTrigger names the changed source document that selected an
+// embedding neighbor, with the neighbor's rank within that source's hits and
+// its cosine score.
+type embeddingTrigger struct {
+	source string
+	rank   int
+	cosine float64
+}
+
+func (trigger embeddingTrigger) detail() string {
+	return "embedding neighbor changed: " + trigger.source
+}
+
 // embeddingDependents returns the documents unusually close to a changed
 // document under the live embedding model: each changed document contributes
 // at most its evidenceNeighborLimit nearest neighbors, and only those that
@@ -820,14 +854,14 @@ func (p *pipeline) embeddingEvidenceFloor() float64 {
 // sweep selective across embedding models with very different cosine
 // distributions — under the old absolute threshold a dense model flagged a
 // quarter of all pairs and re-analyzed nearly the whole repository.
-func (p *pipeline) embeddingDependents(changed map[string]bool) map[string]string {
-	related := map[string]string{}
+func (p *pipeline) embeddingDependents(changed map[string]bool) map[string]embeddingTrigger {
+	related := map[string]embeddingTrigger{}
 	floor := p.embeddingEvidenceFloor()
 	type neighbor struct {
 		path  string
 		score float64
 	}
-	for path := range changed {
+	for _, path := range slices.Sorted(maps.Keys(changed)) {
 		emb := p.embeds[path]
 		if len(emb) == 0 {
 			continue
@@ -848,15 +882,22 @@ func (p *pipeline) embeddingDependents(changed map[string]bool) map[string]strin
 			return cmp.Compare(a.path, b.path)
 		})
 		for i := 0; i < len(hits) && i < evidenceNeighborLimit; i++ {
-			related[hits[i].path] = path
+			if _, exists := related[hits[i].path]; exists {
+				continue
+			}
+			related[hits[i].path] = embeddingTrigger{source: path, rank: i + 1, cosine: hits[i].score}
 		}
 	}
 	return related
 }
 
 type entitySourceTrigger struct {
-	source string
-	reason string
+	source   string
+	reason   string
+	rank     int
+	mentions int
+	cosine   float64
+	overlap  float64
 }
 
 func (trigger entitySourceTrigger) detail() string {
@@ -967,7 +1008,10 @@ func selectEntitySourceDependents(bySource map[string]map[string]entitySourceHit
 		})
 		for i := 0; i < len(hits) && i < evidenceNeighborLimit; i++ {
 			if _, exists := selected[hits[i].path]; !exists {
-				selected[hits[i].path] = entitySourceTrigger{source: source, reason: hits[i].reason}
+				selected[hits[i].path] = entitySourceTrigger{
+					source: source, reason: hits[i].reason, rank: i + 1,
+					mentions: hits[i].mentions, cosine: hits[i].related, overlap: hits[i].overlap,
+				}
 			}
 		}
 	}
@@ -987,14 +1031,14 @@ func addEntitySourceHit(bySource map[string]map[string]entitySourceHit, source, 
 	bySource[source][target] = hit
 }
 
-func (p *pipeline) dependsOnChangedEvidence(doc database.Document, fm map[string]any, content string, changed, changedFm map[string]bool, related map[string]string) (bool, string) {
+func (p *pipeline) dependsOnChangedEvidence(doc database.Document, fm map[string]any, content string, changed, changedFm map[string]bool, related map[string]embeddingTrigger) (bool, string) {
 	for _, target := range frontmatter.GraphLinkTargets(fm) {
 		if t := filepath.ToSlash(strings.TrimSpace(target)); changedFm[t] {
 			return true, "linked evidence changed: " + t
 		}
 	}
 	if trigger, ok := related[doc.Path]; ok {
-		return true, "embedding neighbor changed: " + trigger
+		return true, trigger.detail()
 	}
 	docSignature := p.sigs[doc.Path]
 	if len(docSignature) == 0 {

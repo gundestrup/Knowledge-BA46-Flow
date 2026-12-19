@@ -19,13 +19,34 @@ func TestPrintAnalyzeEstimateNamesEachDependent(t *testing.T) {
 		DependentDetails: []analyzer.DependentExplanation{{
 			Path: "a.md", Cause: "new inbound reference", Detail: "new inbound reference",
 			EvidenceVersion: 3, Also: []string{"embedding neighbor changed: b.md"},
+			Triggers: []analyzer.DependentTrigger{{
+				Detail: "embedding neighbor changed: b.md", Rank: 2, Cosine: 0.82,
+			}},
 		}},
 	})
 	text := out.String()
 	for _, want := range []string{"2 queued directly", "+1 unchanged", "-> 3 total", "1 new inbound reference",
-		"a.md: new inbound reference [evidence v3]", "(also: embedding neighbor changed: b.md)", "No models were called"} {
+		"a.md: new inbound reference [evidence v3]", "(also: embedding neighbor changed: b.md)",
+		"scores: embedding neighbor changed: b.md rank #2, cosine 0.82", "No models were called"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("output missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestTriggerScoreText(t *testing.T) {
+	cases := []struct {
+		name    string
+		trigger analyzer.DependentTrigger
+		want    string
+	}{
+		{"detail only", analyzer.DependentTrigger{Detail: "embedding neighbor changed: b.md"}, "embedding neighbor changed: b.md"},
+		{"all scores", analyzer.DependentTrigger{Detail: "entity source changed: a.md", Rank: 1, Mentions: 2, Cosine: 0.5, Overlap: 0.25}, "entity source changed: a.md rank #1, 2 mentions, cosine 0.50, overlap 0.25"},
+		{"cosine only", analyzer.DependentTrigger{Detail: "embedding neighbor changed: b.md", Cosine: 0.9}, "embedding neighbor changed: b.md cosine 0.90"},
+	}
+	for _, tc := range cases {
+		if got := triggerScoreText(tc.trigger); got != tc.want {
+			t.Errorf("%s: triggerScoreText() = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

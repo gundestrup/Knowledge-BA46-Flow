@@ -1,0 +1,86 @@
+[
+  {
+    "query": "storage/sqlite-wal.md",
+    "relevant": {
+      "storage/backup-restore.md": 3,
+      "storage/sqlite-vacuum.md": 2,
+      "storage/postgres-mvcc.md": 1
+    }
+  },
+  {
+    "query": "storage/backup-restore.md",
+    "relevant": {
+      "storage/sqlite-wal.md": 3,
+      "storage/migrations.md": 1,
+      "storage/sqlite-vacuum.md": 1
+    }
+  },
+  {
+    "query": "storage/migrations.md",
+    "relevant": {
+      "storage/backup-restore.md": 2,
+      "storage/sqlite-vacuum.md": 1
+    }
+  },
+  {
+    "query": "web/alpine-csp.md",
+    "relevant": {
+      "web/csp-nonce.md": 3,
+      "web/js-bundling.md": 2,
+      "web/css-cascade.md": 1
+    }
+  },
+  {
+    "query": "web/css-cascade.md",
+    "relevant": {
+      "web/js-bundling.md": 2,
+      "web/alpine-csp.md": 1,
+      "web/csp-nonce.md": 1
+    }
+  },
+  {
+    "query": "infra/compose-depends.md",
+    "relevant": {
+      "infra/docker-healthcheck.md": 3,
+      "infra/docker-volumes.md": 2,
+      "infra/reverse-proxy.md": 1
+    }
+  },
+  {
+    "query": "infra/reverse-proxy.md",
+    "relevant": {
+      "infra/compose-depends.md": 2,
+      "infra/docker-healthcheck.md": 1
+    }
+  },
+  {
+    "query": "tools/ci-caching.md",
+    "relevant": {
+      "tools/lint-config.md": 3,
+      "tools/semver-release.md": 2
+    }
+  },
+  {
+    "query": "tools/lint-config.md",
+    "relevant": {
+      "tools/ci-caching.md": 3,
+      "tools/semver-release.md": 1
+    }
+  },
+  {
+    "query": "monitoring/alert-fatigue.md",
+    "relevant": {
+      "monitoring/prometheus-metrics.md": 3,
+      "monitoring/dashboard-layout.md": 2,
+      "monitoring/health-endpoints.md": 1
+    }
+  },
+  {
+    "query": "monitoring/log-levels.md",
+    "relevant": {
+      "monitoring/tracing-spans.md": 3,
+      "infra/docker-logs.md": 2,
+      "monitoring/synthetic-checks.md": 1
+    }
+  }
+]

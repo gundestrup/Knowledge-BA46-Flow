@@ -1,90 +1,134 @@
 # Smarter evidence dependents
 
-Status: **Implemented and merged to `main`** (released in 0.6.0; the skip-path
-convergence fix is under `Unreleased`). Analysis evidence is v3 and records
+Status: **Implemented and merged to `main`** (released in 0.6.0 and 0.7.0,
+including the skip-path convergence fix and the audit follow-ups; 2026-12-19
+changes — per-trigger scores, the MCP `reindex_status` panel and the evaluation
+harnesses — are under `Unreleased`). Analysis evidence is v3 and records
 inbound graph edges by source and kind. Database schema v20 adds the lexical
 FTS5 index; v19 provenance remains source-version-scoped. Both migrations are
-additive and preserve existing analysis stamps and evidence. What remains is
-measurement and optional work only — see the audit below and §10.
+additive and preserve existing analysis stamps and evidence. **No required
+implementation items remain** — the ⬜ entries below are optional/deferred
+ideas only. ✅ = implemented, ⬜ = not implemented (optional).
 
 ## 0. Audit and recommendations (2026-12-17)
 
 Verified against the code at `893ad4d` (`go test` for analyzer, database,
-scanner, review and server passes).
+scanner, review and server passes); re-verified against `main` at `e4ea5e2`
+(v0.7.0) on 2026-12-19.
 
-### Already implemented
+### ✅ Already implemented
 
-| Item                                                                    | Evidence                                                                                                |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Phase 0 — unindexable sources get a `reference_versions` marker         | `0a60145`; `internal/scanner/references.go`                                                             |
-| Phase A — fm-only inbound contract, indexed and fallback paths agree    | `0a60145`; 0.6.0 changelog                                                                              |
-| Phase B — tiered dependents: restamp bookkeeping, analyze graph drift   | `48de0a8`, `7e3ae5b`; evidence v3 in `446b6ea`                                                          |
-| Apply-originated edge tier (`applied_edges.source_sha256`, schema v19)  | `7e3ae5b`; `internal/database/apply.go`                                                                 |
-| Catalog detection (≥15 body links) and merge-body exclusion             | `internal/database/references.go`                                                                       |
-| Cause breakdown in estimate/dashboard (`dependent_reasons`)             | `internal/analyzer/estimate.go`, `docs/API.md`; `TestDependentReasonNamesArmAndTrigger`                 |
-| FTS5 lexical candidate arm (schema v20)                                 | `internal/database/search.go`                                                                           |
-| Entity-source fan-out bound (16 per changed source)                     | `446b6ea`                                                                                               |
-| Skipped (stub/`no_llm_context`) documents converge stale evidence       | `e9e4ab3`; `TestSkippedDocumentsConvergeStaleEvidence`                                                  |
-| Reindex trigger fires only after an apply batch (§9.4, §10 verify item) | `internal/review/review.go:167` (only when `applied > 0`); `TestApplyTouchesReindexTriggerAfterSuccess` |
+| Status | Item                                                                    | Evidence                                                                                                |
+| ------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| ✅     | Phase 0 — unindexable sources get a `reference_versions` marker         | `0a60145`; `internal/scanner/references.go`                                                             |
+| ✅     | Phase A — fm-only inbound contract, indexed and fallback paths agree    | `0a60145`; 0.6.0 changelog                                                                              |
+| ✅     | Phase B — tiered dependents: restamp bookkeeping, analyze graph drift   | `48de0a8`, `7e3ae5b`; evidence v3 in `446b6ea`                                                          |
+| ✅     | Apply-originated edge tier (`applied_edges.source_sha256`, schema v19)  | `7e3ae5b`; `internal/database/apply.go`                                                                 |
+| ✅     | Catalog detection (≥15 body links) and merge-body exclusion             | `internal/database/references.go`                                                                       |
+| ✅     | Cause breakdown in estimate/dashboard (`dependent_reasons`)             | `internal/analyzer/estimate.go`, `docs/API.md`; `TestDependentReasonNamesArmAndTrigger`                 |
+| ✅     | FTS5 lexical candidate arm (schema v20)                                 | `internal/database/search.go`                                                                           |
+| ✅     | Entity-source fan-out bound (16 per changed source)                     | `446b6ea`                                                                                               |
+| ✅     | Skipped (stub/`no_llm_context`) documents converge stale evidence       | `e9e4ab3`; `TestSkippedDocumentsConvergeStaleEvidence`                                                  |
+| ✅     | Reindex trigger fires only after an apply batch (§9.4, §10 verify item) | `internal/review/review.go:167` (only when `applied > 0`); `TestApplyTouchesReindexTriggerAfterSuccess` |
 
 The §7 regression test is now named
 `TestCatalogIndexEditDoesNotFanOutBodyLinkDependents`.
 
-### Done since the audit (Unreleased)
+### ✅ Done since the audit (released in 0.7.0)
 
-1. **Per-document dry-run explanations** — the estimate returns
+1. ✅ **Per-document dry-run explanations** — the estimate returns
    `dependent_details` (path, cause, trigger detail with edge kind and
    add/remove, evidence version, secondary causes); `analyze --dry-run` and the
-   dashboard show it. Candidate rank and cosine/overlap score per trigger are
-   still missing; add them when item 5 below starts.
-2. **Unreadable/unparseable documents** — analysed and found benign, not a
+   dashboard show it. Candidate rank and cosine/overlap/mention scores per
+   trigger were added with item 3 below.
+2. ✅ **Unreadable/unparseable documents** — analysed and found benign, not a
    loop: such documents fail on their own error path (or, for private documents,
    are skipped by the sweep), so a stale evidence blob is never evaluated.
    `restampDoc` declining is now pinned by
    `TestUnparseableDocumentKeepsEvidenceWithoutDependentLoop`.
-3. **MCP server alignment** — compose pointed at a fork ref that does not
+3. ✅ **MCP server alignment** — compose pointed at a fork ref that does not
    resolve (`gundestrup/...#v0.2.1`; the fork has no tags) and at a release
    older than the semantic content hash. It now builds from upstream `v0.4.0`;
    `docs/MCP_SERVER.md` records the verified alignment and the re-embed cost
    table, and a drift test keeps the pin consistent.
-4. **Server impact on apply** — applied results carry `server_impact`
+4. ✅ **Server impact on apply** — applied results carry `server_impact`
    (`free`/`reembed`) in the CLI, `/api/apply` and the dashboard.
-5. **Retrieval evaluation toolkit** — `internal/retrievaleval` (Recall@k,
-   graded nDCG@k, MRR@k, RRF helper, judgments loader). Not yet wired to
-   `rankCandidates`.
+5. ✅ **Retrieval evaluation toolkit** — `internal/retrievaleval` (Recall@k,
+   graded nDCG@k, MRR@k, RRF helper, judgments loader). ✅ Wired to
+   `rankCandidates` through `TestRankCandidatesRetrievalEvaluation` in
+   `internal/analyzer` (see item 2 below).
 
-### Not implemented (recommended order)
+### Recommended order (1–4 ✅ done)
 
-1. **Re-measure the 51 legacy inbound dependents** after a real post-v3 run
-   (stable repeat dry-run, now available as `analyze --dry-run`). If they
-   converge, close that item; no further migration code is needed, and do not
-   blanket-restamp.
-2. **Wire the evaluation toolkit to the ranker.** Build a small local labeled
+1. ✅ **Re-measure the 51 legacy inbound dependents** after a real post-v3 run
+   (stable repeat dry-run, now available as `analyze --dry-run`). — **Closed
+   2026-12-19.** A read-only `analyze --dry-run` on a copy of the production
+   `engineering-memory` `state.db` (schema v20, 705 rows: 631 analyzed, 21
+   error, 44 missing, 9 pending; last post-v3 job 166 finished
+   2026-12-18T21:37:32Z) found 659 evidence records, all v3, and no v2
+   records. The 51 legacy path-only inbound dependents no longer appear: the
+   14 inbound-graph-edge dependents are all v3 records and all show added
+   `related` edges only (no removals), from recent graph edits. A second
+   identical dry-run produced the same queue summary (17 direct + 320
+   dependents; causes 270 consumed evidence, 25 entity source, 14 inbound graph
+   edges, 10 embedding neighbor, 1 new inbound reference). No migration code
+   or blanket restamp is needed.
+2. ✅ **Wire the evaluation toolkit to the ranker.** Build a small local labeled
    corpus of changed-note → relevant-candidate judgments and a harness that
    scores `rankCandidates` against RRF/over-fetch variants at k=16. Measure
-   before changing prompt candidates; do not expect queue savings.
-3. **Projection precision measurement** for entity-source and embedding arms,
+   before changing prompt candidates; do not expect queue savings. — **Closed
+   2026-12-19.** `TestRankCandidatesRetrievalEvaluation` in
+   `internal/analyzer` uses a committed 40-note synthetic corpus in five
+   topic clusters with 11 graded changed-note judgments
+   (`internal/analyzer/testdata/retrieval-eval/`) and builds the same signals
+   as analysis (similarity sketch, deterministic fixture embeddings, entity
+   mentions, SQLite FTS5 lexical ranks). At k=16: current blend recall=0.909,
+   nDCG=0.886, MRR=1.000; RRF over-fetch 4x/10x recall=1.000, nDCG=0.843,
+   MRR=0.909; lexical 10x over-fetch matched the current blend. RRF traded
+   ranking order for a little recall, so no production ranking behavior was
+   changed. Fixture embeddings are hashed-token vectors, not the production
+   embedder; absolute scores are not production retrieval quality.
+3. ✅ **Projection precision measurement** for entity-source and embedding arms,
    before any corpus-global fan-out budget or deferred no-LLM refresh lane.
-   Needs the labeled corpus from item 2 and per-trigger ranks/scores.
-4. **Server `reindex_status` in the dashboard** — deliberately not built: it
+   Needs the labeled corpus from item 2 and per-trigger ranks/scores. — **Closed
+   2026-12-19.** Embedding and entity-source triggers now carry rank, cosine,
+   overlap and mention scores into `dependent_details.triggers` (dry-run/API);
+   `TestProjectionPrecisionOnLabeledCorpus` measures both arms through the
+   real scan/analysis pipeline on the 40-note labeled corpus (11 judgments):
+   entity-source selected 70 hits, precision 0.386, recall 0.931, mean
+   relevant rank 3.96 vs 5.12, mean cosine 0.706 vs 0.669; embedding selected
+   26 hits, precision 0.423, recall 0.379, mean relevant rank 2.45 vs 1.67,
+   mean cosine 0.770 for both. No corpus-global fan-out budget or deferred
+   no-LLM refresh lane was added — the bounded per-source top-16 cap keeps
+   relevant context that a tighter budget could drop. Fixtures use
+   deterministic hashed embeddings, so results are directional.
+4. ✅ **Server `reindex_status` in the dashboard** — deliberately not built: it
    needs an MCP HTTP client, the bearer token in KBM-flow's configuration and a
    running server to test against. Revisit only if long refreshes become a
-   recurring problem.
+   recurring problem. — **Closed 2026-12-19.** Added opt-in `mcp_url` plus
+   env-only `MCP_AUTH_TOKEN` (shared `.env` value); `internal/mcpclient`
+   performs the MCP streamable-HTTP initialize/tools-call/close handshake with
+   stdlib HTTP; `GET /api/mcp/reindex-status` proxies the read-only
+   `reindex_status` payload; the dashboard shows an "MCP server index" panel
+   with lock/refresh/last-update state and a refresh button. Disabled by
+   default (`mcp_url` empty hides the panel); tests cover the handshake, SSE
+   parsing, tool errors and the endpoint with a local fake MCP server. Not
+   exercised against a live v0.4.0 server (same alignment caveat as above).
 
-### Not implemented and probably not worth doing
+### ⬜ Not implemented and probably not worth doing
 
-- **Phase C `dependents_model` / `dependents_free` split.** Superseded in
+- ⬜ **Phase C `dependents_model` / `dependents_free` split.** Superseded in
   practice: restamped notes are not queued, so `dependents` already counts model
   work and `dependent_reasons` explains it. Drop unless the dashboard needs it.
-- **Deterministic reciprocal-backlink suggestion** (Phase B/C, `write_scope`
+- ⬜ **Deterministic reciprocal-backlink suggestion** (Phase B/C, `write_scope`
   gating). Not built; the shipped design restamps silently instead. Drop, or
   record as a separate feature request — it was never needed for the queue win.
-- **goldmark** (not in `go.mod`) — only if the hand-rolled fence/link parsing
+- ⬜ **goldmark** (not in `go.mod`) — only if the hand-rolled fence/link parsing
   in `links.go`/`entities.go` is being changed anyway.
-- **Reusing the MCP server's `find_related` for candidates** — would need an
+- ⬜ **Reusing the MCP server's `find_related` for candidates** — would need an
   online server and a matching embedding model; keep `embed` local. Revisit only
   if embedding cost becomes the bottleneck.
-- **Shared `.index/*.chunks.json` change detection** — scans are not a
+- ⬜ **Shared `.index/*.chunks.json` change detection** — scans are not a
   bottleneck; skip.
 
 ### Housekeeping for this file
@@ -92,8 +136,13 @@ The §7 regression test is now named
 - Sections 1–9 and 12 are a historical record; only §0 and §10 are current.
 - The `smarter-evidence-dependents` branch referenced in §12 no longer exists;
   its work is on `main`.
-- Once the remaining items are done, move this file's findings into `CHANGELOG.md` and
-  `docs/FUNCTIONS.md` and delete it.
+- All required follow-ups (§0 items 1–4) are closed as of 2026-12-19; no
+  required implementation items remain in this file.
+- The ⬜ entries above are optional/deferred ideas only. Keep them as a record
+  or drop them without affecting the queue fixes.
+- This file can now be retired: move the current conclusions into
+  `CHANGELOG.md` and `docs/FUNCTIONS.md` and delete
+  `README.todo.smarter.md` — or retain it as historical notes.
 
 Historical production-copy measurements on the earlier branch state were
 207 → 170 → 128 queued documents after successive bookkeeping and catalog
@@ -287,7 +336,7 @@ The phases and estimates in this archival section were written before
 implementation. They are not the current status or operational guidance.
 The implemented behavior and remaining work are summarized in §7.1.
 
-### Phase 0 — stop the oscillation (smallest, highest value)
+### ✅ Phase 0 — stop the oscillation (smallest, highest value)
 
 1. In `indexDocumentLinks` (`internal/scanner/references.go`): on
    `frontmatter.Parse` failure (and the `hash != wantHash` /
@@ -299,7 +348,7 @@ The implemented behavior and remaining work are summarized in §7.1.
 2. Regression test: one malformed-frontmatter doc → other docs' inbound
    lookups still use the indexed path.
 
-### Phase A — stable, cheap inbound contract (option 1)
+### ✅ Phase A — stable, cheap inbound contract (option 1)
 
 1. Filter inbound evidence to fm edge kinds. Decide between:
    - drop `kind='body'` from `IndexedInboundLinks` (also fixes the
@@ -314,7 +363,7 @@ The implemented behavior and remaining work are summarized in §7.1.
 2. Regression test: index page gains a catalog row → target is _not_
    re-analyzed (extends `TestCatalogIndexEditRefreshesOnlyNewInboundTargets`).
 
-### Phase B — tiered dependents (option 3 + option 4)
+### ✅ Phase B — tiered dependents (option 3 + option 4)
 
 1. Split the recorded inbound set: `ev.Inbound` → `{fm: [...], body: [...]}`
    (schema bump for `analysis_evidence_json`; legacy v2 rows treat
@@ -339,7 +388,7 @@ The implemented behavior and remaining work are summarized in §7.1.
    progress events but add a `detail` like
    `catalog inbound drift (restamped)`.
 
-### Phase C — polish
+### ⬜ Phase C — polish (not implemented; superseded in practice, see §0)
 
 - Surface the split in the estimate/dry-run (`dependents` →
   `dependents_model` + `dependents_free`) so the UI explains itself.
@@ -511,27 +560,38 @@ Integration opportunities, ranked:
 
 ## 10. Remaining follow-up
 
-Status as of 2026-12-17 (details and ordering in §0):
+Status as of 2026-12-19, re-verified at `e4ea5e2` (v0.7.0) (details and
+ordering in §0). All required follow-ups are closed; only the optional
+measurement-led item below remains:
 
-- [x] Production-copy comparison recorded in §12. Do not infer runtime savings
-      from the dry-run; no analysis models were called.
-- [x] Verify the MCP reindex trigger fires only after an apply batch, not while
-      analysis mutates the queue — confirmed in `internal/review/review.go`,
-      covered by `TestApplyTouchesReindexTriggerAfterSuccess`.
-- [x] Per-document dry-run explanations (`dependent_details`, `analyze
---dry-run`). Projection ranks and scores are not yet included.
-- [x] Unreadable/unparseable documents: benign, pinned by a test.
-- [x] Evaluation toolkit (`internal/retrievaleval`); wiring to the ranker is
-      open.
-- [ ] Re-measure the 51 legacy inbound dependents after a real post-v3 run.
-      Only restamp old path-only records if historical edge kinds can be
-      proved; otherwise accept the one-time conservative convergence.
-- [ ] Evaluate FTS5 and any hybrid reranking with candidate-recall metrics
-      (needs the labeled corpus). Not expected to cut the queue.
-- [ ] Measure entity-source and embedding projection precision on a labeled
-      local corpus before adding a global fan-out budget or deferred-refresh
-      lane.
-- [ ] Optional, measurement-led: goldmark, MCP server-index reuse.
+- ✅ Production-copy comparison recorded in §12. Do not infer runtime savings
+  from the dry-run; no analysis models were called.
+- ✅ Verify the MCP reindex trigger fires only after an apply batch, not while
+  analysis mutates the queue — confirmed in `internal/review/review.go`,
+  covered by `TestApplyTouchesReindexTriggerAfterSuccess`.
+- ✅ Per-document dry-run explanations (`dependent_details`,
+  `analyze --dry-run`). Projection ranks and scores are now included as
+  `triggers` (rank, mentions, cosine, overlap).
+- ✅ Unreadable/unparseable documents: benign, pinned by a test.
+- ✅ Evaluation toolkit (`internal/retrievaleval`); wired to the ranker.
+- ✅ Server `reindex_status` in the dashboard via opt-in `mcp_url` +
+  `MCP_AUTH_TOKEN`, `GET /api/mcp/reindex-status` and `internal/mcpclient`.
+- ✅ Re-measure the 51 legacy inbound dependents after a real post-v3 run.
+  Only restamp old path-only records if historical edge kinds can be
+  proved; otherwise accept the one-time conservative convergence. Closed
+  2026-12-19: all 659 stored evidence records are v3 and the 51 legacy
+  inbound dependents have converged (see §0).
+- ✅ Evaluate FTS5 and any hybrid reranking with candidate-recall metrics
+  (needs the labeled corpus). Not expected to cut the queue. Measured on
+  the local labeled corpus at k=16 (current recall 0.909 / nDCG 0.886;
+  RRF over-fetch recall 1.000 / nDCG 0.843; see §0 item 2); no production
+  ranking change followed.
+- ✅ Measure entity-source and embedding projection precision on a labeled
+  local corpus before adding a global fan-out budget or deferred-refresh
+  lane. Measured 2026-12-19 (entity-source precision 0.386 / recall
+  0.931; embedding precision 0.423 / recall 0.379; see §0 item 3); no
+  fan-out budget or deferred lane added.
+- ⬜ Optional, measurement-led: goldmark, MCP server-index reuse.
 
 ## 11. Implementation files
 

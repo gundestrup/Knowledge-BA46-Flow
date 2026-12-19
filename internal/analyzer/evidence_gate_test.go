@@ -185,9 +185,9 @@ func TestEmbeddingDependentsSelectsNeighborsAboveFloor(t *testing.T) {
 	if len(selected) != 5 {
 		t.Fatalf("selected %d neighbors, want the five cluster members: %v", len(selected), selected)
 	}
-	for path, source := range selected {
-		if !strings.HasPrefix(path, "near-") || source != "changed.md" {
-			t.Fatalf("unexpected projection %s <- %s", path, source)
+	for path, trigger := range selected {
+		if !strings.HasPrefix(path, "near-") || trigger.source != "changed.md" || trigger.rank == 0 || trigger.cosine <= 0 {
+			t.Fatalf("unexpected projection %s <- %+v", path, trigger)
 		}
 	}
 

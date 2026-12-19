@@ -113,6 +113,7 @@ func NewMux(c config.Config, db *database.DB, stop chan<- struct{}) http.Handler
 	mux.HandleFunc("GET /api/ops/{id}", o.get)
 	mux.HandleFunc("GET /api/report", reportData(c, db))
 	mux.HandleFunc("GET /api/report/history", reportHistory(db))
+	mux.HandleFunc("GET /api/mcp/reindex-status", mcpReindexStatus(c))
 	mux.HandleFunc("GET /api/progress", knowledgeProgress(db))
 	mux.HandleFunc("GET /api/i18n", i18nData)
 	mux.HandleFunc("GET /api/dashboard", landingData(c, db))

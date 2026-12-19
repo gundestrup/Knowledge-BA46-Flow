@@ -9,6 +9,21 @@ tag is prepared.
 
 ## [Unreleased]
 
+### Added
+
+- `dependent_details` in the dry-run estimate and dashboard API now includes
+  `triggers` with per-trigger rank, mentions, cosine and overlap scores for
+  entity-source and embedding-neighbor dependents.
+- Opt-in MCP server index status in the dashboard: set `mcp_url` (or
+  `KBM_MCP_URL`) and `MCP_AUTH_TOKEN` in the environment/`.env`, and the
+  dashboard shows the server's read-only `reindex_status` output (write lock,
+  mutation refresh, last update) via `GET /api/mcp/reindex-status`. The new
+  `internal/mcpclient` performs the streamable-HTTP initialize/tools-call/close
+  handshake. Disabled by default when `mcp_url` is empty; `config.docker.json`
+  enables it for the compose stack.
+- The analyzer test suite includes a 40-note labeled retrieval corpus and
+  harnesses for candidate ranking and entity/embedding projection precision.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added

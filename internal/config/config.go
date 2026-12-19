@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,6 +68,15 @@ type Config struct {
 	// It selects the prompt file prompts/<mcp_server>.md (frontmatter taxonomy
 	// and conventions). Only MCPServerKnowledgeBase is currently supported.
 	MCPServer string `json:"mcp_server"`
+	// MCPURL is the optional streamable-HTTP endpoint (for example
+	// http://127.0.0.1:8081/mcp) of the Knowledge Base MCP Server. When set,
+	// the dashboard can display its read-only reindex_status tool output.
+	// Empty disables the status panel.
+	MCPURL string `json:"mcp_url"`
+	// MCPAuthToken is the bearer token for MCPHTTP status calls. It is
+	// env/.env only (MCP_AUTH_TOKEN, shared with the MCP server's own config)
+	// so the secret never lands in config.json.
+	MCPAuthToken string `json:"-"`
 	// Validate configures the read-only `KBM-flow validate` structural gate.
 	Validate ValidateConfig `json:"validate"`
 	// OllamaAPIKey is the bearer key for Ollama's hosted web search
@@ -464,6 +474,15 @@ func validateOptionalFields(c *Config) error {
 			return fmt.Errorf("reindex_trigger_path must stay inside the repository: %w", err)
 		}
 	}
+	if c.MCPURL != "" {
+		u, err := url.Parse(c.MCPURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("invalid mcp_url %q: expected an http(s) URL", c.MCPURL)
+		}
+		if c.MCPAuthToken == "" {
+			return fmt.Errorf("mcp_url requires MCP_AUTH_TOKEN in the environment or .env")
+		}
+	}
 	for task, models := range c.OllamaTaskModels {
 		if !slices.Contains(llmTasks, task) {
 			return fmt.Errorf("invalid ollama_task_models task %q: use one of %s", task, strings.Join(llmTasks, ", "))
@@ -542,6 +561,8 @@ func applyEnvOverrides(c *Config, dotenv map[string]string) {
 		{"KBM_ENRICHMENT_MODE", &c.EnrichmentMode},
 		{"KBM_LOG_FILE", &c.LogFile},
 		{"KBM_LOG_LEVEL", &c.LogLevel},
+		{"KBM_MCP_URL", &c.MCPURL},
+		{"MCP_AUTH_TOKEN", &c.MCPAuthToken},
 	} {
 		if v := lookup(o.env); v != "" {
 			*o.dst = v
