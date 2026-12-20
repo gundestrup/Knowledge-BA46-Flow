@@ -1,9 +1,9 @@
 # Smarter evidence dependents — v2: why the queue showed 336 documents
 
-Date: 2026-12-19 (post-review revision). Reviewed against the production
-`engineering-memory` corpus, the completed job 169, and the scan/analyze/apply
-paths in KBM-flow plus the knowledge-base-mcp-server v0.4.0 hashing/refresh
-behavior.
+Date: 2026-12-19 (post-review revision; implementation landed 2026-12-19).
+Reviewed against the production `engineering-memory` corpus, the completed job
+169, and the scan/analyze/apply paths in KBM-flow plus the
+knowledge-base-mcp-server v0.4.0 hashing/refresh behavior.
 
 ## Short answer
 
@@ -275,30 +275,43 @@ failed cloud runs.
 
 ## Verification plan
 
-1. Add a real-scan regression test for an accepted tags-only edit on a note
+Status: code fixes and tests for items 1–6 are implemented in
+`internal/database/evidence_state.go`, `internal/scanner/scanner.go`,
+`internal/analyzer/evidence.go`, `internal/review/review.go`, and
+`internal/analyzer/apply_restamp_test.go` / `internal/review/apply_regression_test.go`.
+Items 7–8 were verified on a disposable production copy and on production
+respectively.
+
+1. ✅ Add a real-scan regression test for an accepted tags-only edit on a note
    whose body contains an internal Markdown link. After `apply` + `scan`, the
    note must not be pending, its analysis/evidence lineage must be current, and
    `documents.status` must be `analyzed`.
-2. Add the same status assertion for a link-free frontmatter-only apply; the
+2. ✅ Add the same status assertion for a link-free frontmatter-only apply; the
    lineage may already restamp there, but the row must not remain
    `status='pending'`.
-3. Add a regression test for an accepted edit that removes an invalid
+3. ✅ Add a regression test for an accepted edit that removes an invalid
    `related` target: after `apply` + `scan`, `EstimateAnalysis` must report
    zero direct items and zero dependents for that note, and its rebuilt
    evidence's `validation_context` must match the current frontmatter.
-4. Keep the body-changing apply test: a real body edit must remain pending,
+4. ✅ Keep the body-changing apply test: a real body edit must remain pending,
    including in `documents.status`.
-5. Add a graph/frontmatter test with `related`, `document_id` and `kbm` present
+5. ✅ Add a graph/frontmatter test with `related`, `document_id` and `kbm` present
    so `seen_fm_sha256` is checked for the same raw/semantic consistency.
-6. Fix the existing fm-only apply test to use `.md` extensions and a real scan,
+6. ✅ Fix the existing fm-only apply test to use `.md` extensions and a real scan,
    then add the link-bearing case so the test cannot pass by marking the note
    missing.
-7. Production-copy check after the fix: apply an accepted tags-only edit to a
-   link-bearing index note, scan and dry-run. It should not produce a new direct
-   pending item or a dependent wave, and the document status should be
-   `analyzed`. A body edit must still queue dependents.
-8. Repair the two malformed notes and run analysis successfully; the scanned
-   dry-run should reach 0 direct + 0 dependents when no real edits remain.
+7. ✅ Production-copy check after the fix: on a disposable copy of the
+   production repo/DB, an accepted tags-only apply to link-bearing
+   `frameworks/README.md` produced **0 direct + 0 dependents**, left status
+   `analyzed`, restored raw `seen_body=body` and `seen_fm=fm`, and refreshed
+   metadata. A direct body edit to the same index note then queued **1 direct +
+   176 consumed-evidence dependents**, confirming body changes remain
+   conservative.
+8. ✅ Repair the two malformed notes and run analysis successfully. Fixed the
+   quoted title in `go-build-vcs-stamping-ci-containers.md` and the escaped
+   backslash title in `activerecord-searchable-ascii-only-sanitizer.md`, scanned
+   and analyzed with local `gemma3:12b`. The production dry-run now reports
+   **0 direct + 0 dependents**.
 
 ## Compatibility with knowledge-base-mcp-server
 
