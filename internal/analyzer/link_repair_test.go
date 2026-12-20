@@ -84,7 +84,7 @@ func TestVerifiedDeterministicRepairAppliesEndToEnd(t *testing.T) {
 	if err := db.Decide(t.Context(), rows[0].ID, "accepted", ""); err != nil {
 		t.Fatal(err)
 	}
-	results, err := review.Apply(t.Context(), c, db)
+	results, err := review.Apply(t.Context(), c, db, review.WithEvidenceRestamp(RestampAppliedEvidence))
 	if err != nil || len(results) != 1 || !results[0].Applied {
 		t.Fatalf("apply=%+v err=%v", results, err)
 	}

@@ -6,6 +6,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 // bumpEvidenceGeneration advances the shared evidence generation inside an
@@ -94,17 +95,56 @@ func (d *DB) RestampEvidence(ctx context.Context, path string, external bool, ev
 
 // MarkAppliedCurrent stamps a just-applied document as analyzed at its
 // post-apply fingerprints: the file on disk equals the pipeline's product,
-// so it must not re-pend, and its fm drift must not seed dependents.
-func (d *DB) MarkAppliedCurrent(ctx context.Context, path string) error {
-	// seen_fm always follows the applied write (fm drift was ours — never a
-	// dependent seed). analyzed/seen_body only catch up when the semantic
-	// body is unchanged — a body edit is real new content that stays pending.
-	_, err := d.ExecContext(ctx, `UPDATE documents SET seen_fm_sha256=semantic_frontmatter_sha256 WHERE path=?`, path)
+// so it must not re-pend, and its fm drift must not seed dependents. It
+// reports whether the analysis lineage was restamped (the body was unchanged).
+func (d *DB) MarkAppliedCurrent(ctx context.Context, path string) (bool, error) {
+	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = d.ExecContext(ctx, `UPDATE documents SET analyzed_sha256=analysis_input_sha256,
-		analyzed_semantic_sha256=semantic_sha256, seen_body_sha256=semantic_body_sha256
-		WHERE path=? AND seen_body_sha256=semantic_body_sha256`, path)
-	return err
+	defer tx.Rollback()
+	// seen_fm always follows the applied write (fm drift was ours — never a
+	// dependent seed). Normal analysis stores the raw canonical frontmatter
+	// hash, so keep the same representation here.
+	if _, err := tx.ExecContext(ctx, `UPDATE documents SET seen_fm_sha256=fm_sha256 WHERE path=?`, path); err != nil {
+		return false, err
+	}
+	// analyzed/seen_body only catch up when the raw body is unchanged — a body
+	// edit is real new content that stays pending. Compare raw body hashes to
+	// match SaveAnalysis's stored seen_body_sha256 representation.
+	result, err := tx.ExecContext(ctx, `UPDATE documents SET analyzed_sha256=analysis_input_sha256,
+		analyzed_semantic_sha256=semantic_sha256, seen_body_sha256=body_sha256,
+		status='analyzed', last_error=''
+		WHERE path=? AND seen_body_sha256=body_sha256`, path)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	current := n > 0
+	// Reflect applied metadata in the stored display fields when the
+	// frontmatter carries values; do not erase model-derived summary when the
+	// applied file has no summary field.
+	var fmJSON string
+	if err := tx.QueryRowContext(ctx, `SELECT frontmatter_json FROM documents WHERE path=?`, path).Scan(&fmJSON); err == nil && fmJSON != "" {
+		var fields map[string]any
+		if json.Unmarshal([]byte(fmJSON), &fields) == nil {
+			if title, ok := fields["title"].(string); ok {
+				if _, err := tx.ExecContext(ctx, `UPDATE documents SET title=? WHERE path=?`, title, path); err != nil {
+					return false, err
+				}
+			}
+			if summary, ok := fields["summary"].(string); ok {
+				if _, err := tx.ExecContext(ctx, `UPDATE documents SET summary=? WHERE path=?`, summary, path); err != nil {
+					return false, err
+				}
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return current, nil
 }

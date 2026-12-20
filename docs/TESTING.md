@@ -11,7 +11,12 @@ lineages but still stale full-source proposals; visible text changes do.
 Prompt tests verify a task prompt edit invalidates only that task. Ordered
 frontmatter tests pin `document_id`, title, graph/retrieval fields and `kbm`
 placement while preserving values/body. Task-entry tests verify a preflight
-scan catches post-apply edits before an LLM prompt is built.
+scan catches post-apply edits before an LLM prompt is built. Apply-restamp
+regressions cover link-bearing tags-only edits, `status='analyzed'`
+restoration, raw `seen_body`/`seen_fm` consistency, applied title/summary
+refresh, deterministic evidence rebuild after validation-context changes, and
+body edits remaining pending; the opt-in MCP status client/endpoint and
+dashboard helper tests cover the `mcp_url`/`MCP_AUTH_TOKEN` panel.
 
 The opt-in production replay also previews and confirms reconciliation only in
 the sandbox, checks retirement/audit counts and unchanged note bytes, then
@@ -525,12 +530,19 @@ The tests cover:
 - exact entity-match ranking from visible document names and explicit Markdown
   links; curated-catalog target resolution, evidence-dependent reanalysis,
   punctuation-bearing language names, and fenced/indented-code exclusion
+- Goldmark CommonMark parser edge cases: nested labels, reference links,
+  four-backtick fences, indented code, multi-backtick inline code and consistent
+  link extraction/semantic projection/retargeting; production semantic hashes
+  remain unchanged
 - evidence-dependent sweep semantics: typed v3 inbound edges (kind changes and
   unproven additions/removals queue; applied `related` additions restamp),
   conservative v2 path-only upgrades, catalog exclusion from merge bodies,
   catalog-only drift restamps, bounded entity-source/embedding projections
   (cap keeps top-ranked consumers; calibrated floor rejects orthogonal noise),
-  per-cause dependent tallies in run summaries and the dry-run estimate
+  per-cause dependent tallies in run summaries and the dry-run estimate, and
+  annotation-only invalidation (title/summary/tag-only edits restamp consumers;
+  protected metadata, body edits and evidence without own projections stay
+  conservative)
 - applied-edge provenance end-to-end: apply records source-version-scoped
   edges for expand and merge targets, scan-observed removal retires the
   marker, manual re-additions requeue, and additive v17–v20 migrations

@@ -528,14 +528,19 @@ func (p *pipeline) saveAnalysis(doc database.Document, title, summary string, ta
 	return p.db.SaveAnalysis(p.ctx, doc, p.analysisModel, title, summary, tags, sugs, results...)
 }
 
-func (p *pipeline) pendingEvidencePaths(docs []database.Document) (map[string]bool, map[string]bool, map[string]bool, map[string]bool) {
-	changed := make(map[string]bool)
-	changedFm := make(map[string]bool)
-	changedNewFm := make(map[string]bool)
-	analysisPending := make(map[string]bool)
+func (p *pipeline) pendingEvidencePaths(docs []database.Document) (changed, annotationOnly, changedFm, changedNewFm, analysisPending map[string]bool) {
+	changed = make(map[string]bool)
+	annotationOnly = make(map[string]bool)
+	changedFm = make(map[string]bool)
+	changedNewFm = make(map[string]bool)
+	analysisPending = make(map[string]bool)
 	for _, doc := range docs {
 		if doc.SemanticSHA256 != p.laneSemanticSHA(doc) {
-			changed[doc.Path] = true
+			if p.annotationOnlyChange(doc) {
+				annotationOnly[doc.Path] = true
+			} else {
+				changed[doc.Path] = true
+			}
 		}
 		if doc.FmSHA256 != p.laneSeenFm(doc) {
 			changedFm[doc.Path] = true
@@ -547,7 +552,7 @@ func (p *pipeline) pendingEvidencePaths(docs []database.Document) (map[string]bo
 			analysisPending[doc.Path] = true
 		}
 	}
-	return changed, changedFm, changedNewFm, analysisPending
+	return changed, annotationOnly, changedFm, changedNewFm, analysisPending
 }
 
 func (p *pipeline) prepareModelStages(docs []database.Document, out *Result) ([]database.Document, error) {
@@ -983,7 +988,7 @@ func (p *pipeline) analyzeDoc(doc database.Document, fm map[string]any, candidat
 	siblingCtx, siblingPaths := siblingContext(siblings, content)
 	entityCtx, entityPaths := entityEvidenceContext(p.c, ranked)
 	validationCtx := frontmatterContext(doc, fm, p.knownDocs)
-	doc.AnalysisEvidenceJSON = marshalAnalysisEvidence(ranked, inbound, siblingPaths, mergeBodies, entityPaths, validationCtx)
+	doc.AnalysisEvidenceJSON = withOwnEvidenceProjection(marshalAnalysisEvidence(ranked, inbound, siblingPaths, mergeBodies, entityPaths, validationCtx), doc, fm)
 	contextText := fmt.Sprintf("Current path: %s\nFile modified: %s\nPath tags: %s\nDocument frontmatter: %s\n%s%s%s%s%s%s%s%sExisting documents (possible relations/merge candidates; annotated with title, tags and content similarity):\n%s",
 		doc.Path,
 		time.Unix(doc.ModifiedUnix, 0).UTC().Format("2006-01-02"),

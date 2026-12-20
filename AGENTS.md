@@ -22,6 +22,7 @@ Read the document relevant to the change before editing:
 
 | Topic                                         | Document                               |
 | --------------------------------------------- | -------------------------------------- |
+| Agent usage skill and safe operations         | `skills/skills.md`                     |
 | Usage, safety overview, and MCP compatibility | `README.md`                            |
 | Configuration fields and defaults             | `docs/CONFIGURATION.md`                |
 | CLI and data flow                             | `docs/FUNCTIONS.md`                    |
@@ -47,7 +48,9 @@ Read the document relevant to the change before editing:
   generation, standard-library HTTP server, and embedded frontend assets.
 - `internal/scanner` owns repository discovery and bounded document reads
   (plus the per-document similarity sketch); `internal/frontmatter` parses
-  and validates metadata; `internal/analyzer` runs the deterministic fix,
+  and validates metadata; `internal/markdown` wraps the goldmark CommonMark
+  parser shared by link extraction, semantic link projection, link retargeting
+  and entity prose scanning; `internal/analyzer` runs the deterministic fix,
   optional fast-model enrichment, full analysis, and the optional task
   passes (`enrich`, `embed`, `expand`, `freshness`) that create reviewed
   suggestions; `internal/review` applies accepted actions;
@@ -62,8 +65,14 @@ Read the document relevant to the change before editing:
   policy outcomes (such as per-document stub classification) belong in the
   fingerprint instead of raw global thresholds. Optional sub-stages have
   separate inputs and stamps; changing a verifier-only prompt must not rerun
-  the base task. The full `sha256` remains the source version for proposal/apply
-  safety. In the batch
+  lineage untouched. The full `sha256` remains the source version for proposal/apply
+  safety. Body-unchanged title/summary/tag-only edits with unchanged protected
+  frontmatter, graph edges and semantic body are annotation-only: evidence v3
+  own projections classify them, and unchanged consumers whose recorded
+  candidate evidence cites the source are deterministically restamped instead
+  of full-analyzed. Body, lifecycle/privacy, `contradicted_by`, removal,
+  graph-kind and merge-body changes, and evidence without own projections,
+  remain conservative full-analysis triggers. In the batch
   `tasks --model` override, generation tasks share the selected model;
   embeddings use the independent `--embed-model` override, task embed default
   or `ollama_embed_model`. Vector/hash/model stamps are atomic; a model change

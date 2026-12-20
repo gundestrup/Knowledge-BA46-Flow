@@ -192,6 +192,21 @@ func trimClosingATXHashes(title string) string {
 	return strings.TrimSpace(title)
 }
 
+func isIndentedCode(line string) bool {
+	spaces := 0
+	for _, r := range line {
+		switch r {
+		case ' ':
+			spaces++
+		case '\t':
+			return true
+		default:
+			return spaces >= 4
+		}
+	}
+	return false
+}
+
 func openingFence(line string) (rune, int) {
 	if len(line) < 3 || (line[0] != '`' && line[0] != '~') {
 		return 0, 0

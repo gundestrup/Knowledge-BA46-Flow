@@ -474,14 +474,8 @@ func validateOptionalFields(c *Config) error {
 			return fmt.Errorf("reindex_trigger_path must stay inside the repository: %w", err)
 		}
 	}
-	if c.MCPURL != "" {
-		u, err := url.Parse(c.MCPURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("invalid mcp_url %q: expected an http(s) URL", c.MCPURL)
-		}
-		if c.MCPAuthToken == "" {
-			return fmt.Errorf("mcp_url requires MCP_AUTH_TOKEN in the environment or .env")
-		}
+	if err := validateMCPStatusConfig(c); err != nil {
+		return err
 	}
 	for task, models := range c.OllamaTaskModels {
 		if !slices.Contains(llmTasks, task) {
@@ -503,6 +497,22 @@ func validateOptionalFields(c *Config) error {
 		return fmt.Errorf("validate.exempt: %w", err)
 	}
 	return validateExcludeExtensions(c)
+}
+
+// validateMCPStatusConfig validates the optional MCP status endpoint and its
+// env-only bearer token.
+func validateMCPStatusConfig(c *Config) error {
+	if c.MCPURL == "" {
+		return nil
+	}
+	u, err := url.Parse(c.MCPURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid mcp_url %q: expected an http(s) URL", c.MCPURL)
+	}
+	if c.MCPAuthToken == "" {
+		return fmt.Errorf("mcp_url requires MCP_AUTH_TOKEN in the environment or .env")
+	}
+	return nil
 }
 
 // EffectiveWriteScope keeps zero-value configs as restrictive as loaded configs.

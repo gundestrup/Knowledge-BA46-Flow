@@ -503,7 +503,7 @@ func assertDeniedApply(t *testing.T, c config.Config, db *database.DB, suggestio
 	if err := review.Decide(t.Context(), db, strconv.FormatInt(selected.ID, 10), "accepted", ""); err != nil {
 		t.Fatal(err)
 	}
-	results, err := review.Apply(t.Context(), c, db)
+	results, err := review.Apply(t.Context(), c, db, review.WithEvidenceRestamp(analyzer.RestampAppliedEvidence))
 	if err != nil {
 		t.Fatal(err)
 	}

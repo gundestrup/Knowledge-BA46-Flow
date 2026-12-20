@@ -9,6 +9,8 @@ tag is prepared.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-20
+
 ### Added
 
 - `dependent_details` in the dry-run estimate and dashboard API now includes
@@ -23,6 +25,30 @@ tag is prepared.
   enables it for the compose stack.
 - The analyzer test suite includes a 40-note labeled retrieval corpus and
   harnesses for candidate ranking and entity/embedding projection precision.
+- Markdown parsing now uses the goldmark CommonMark AST through a shared
+  `internal/markdown` package, replacing hand-rolled fence, inline-code and
+  link scanners in `internal/links` and entity prose scanning. Reference links,
+  nested labels, four-backtick fences, indented code and multi-backtick code
+  are handled consistently; production semantic hashes were verified unchanged.
+
+### Changed
+
+- Dependent invalidation now classifies body-unchanged annotation edits
+  (title/summary/tags only, with protected frontmatter, graph edges and semantic
+  body unchanged) as annotation-only. Consumers whose recorded candidate
+  evidence cites that source are deterministically restamped instead of
+  receiving a full model analysis; body, lifecycle/privacy, `contradicted_by`,
+  removal, graph-kind and merge-body changes, and legacy evidence without the
+  saved own projections, remain conservative full-analysis triggers.
+
+### Fixed
+
+- Applied frontmatter-only suggestions now restamp with matching raw body and
+  frontmatter hashes, restore `documents.status='analyzed'`, refresh applied
+  title/summary metadata, and rebuild deterministic evidence so the applied
+  note is not requeued as a dependent. Previously link-bearing notes could
+  re-pend after apply, leave a stale `pending` status, or requeue themselves on
+  a validation-context change.
 
 ## [0.7.0] - 2026-12-17
 

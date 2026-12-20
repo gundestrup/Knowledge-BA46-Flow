@@ -11,6 +11,7 @@ import (
 
 	"knowledge-ba46-flow/internal/config"
 	"knowledge-ba46-flow/internal/frontmatter"
+	"knowledge-ba46-flow/internal/markdown"
 	"knowledge-ba46-flow/internal/scanner"
 )
 
@@ -94,16 +95,18 @@ func (i *entityIndex) addExplicitMarkdownLinks(sourcePath, content string) {
 	if err != nil {
 		return
 	}
-	for _, line := range proseLines(body) {
-		for _, link := range markdownLinks(line.text) {
-			target, ok := resolveLocalMarkdownTarget(sourcePath, link.target)
-			if !ok {
-				continue
-			}
-			i.pending = append(i.pending, pendingEntityAlias{
-				sourcePath: sourcePath, targetPath: target, label: link.label,
-			})
+	for _, link := range markdown.Links(body) {
+		if link.Image {
+			continue
 		}
+		label := strings.TrimSpace(link.Label)
+		target, ok := resolveLocalMarkdownTarget(sourcePath, link.Destination)
+		if !ok || label == "" {
+			continue
+		}
+		i.pending = append(i.pending, pendingEntityAlias{
+			sourcePath: sourcePath, targetPath: target, label: label,
+		})
 	}
 }
 
@@ -121,130 +124,13 @@ type markdownLine struct {
 	number int
 }
 
-type markdownLink struct {
-	label  string
-	target string
-}
-
 func proseLines(body string) []markdownLine {
-	var lines []markdownLine
-	var fence rune
-	fenceWidth := 0
-	for lineNumber, line := range strings.Split(body, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if fence != 0 {
-			if closingFence(trimmed, fence, fenceWidth) {
-				fence = 0
-			}
-			continue
-		}
-		if marker, width := openingFence(trimmed); width > 0 {
-			fence, fenceWidth = marker, width
-			continue
-		}
-		if isIndentedCode(line) {
-			continue
-		}
-		lines = append(lines, markdownLine{text: line, number: lineNumber + 1})
+	lines := markdown.ProseLines(body)
+	out := make([]markdownLine, len(lines))
+	for i, line := range lines {
+		out[i] = markdownLine{text: line.Text, number: line.Number}
 	}
-	return lines
-}
-
-func isIndentedCode(line string) bool {
-	spaces := 0
-	for _, r := range line {
-		switch r {
-		case ' ':
-			spaces++
-		case '\t':
-			return true
-		default:
-			return spaces >= 4
-		}
-	}
-	return false
-}
-
-func markdownLinks(line string) []markdownLink {
-	line = maskInlineCode(line)
-	var links []markdownLink
-	for start := 0; start < len(line); {
-		open := strings.IndexByte(line[start:], '[')
-		if open < 0 {
-			break
-		}
-		open += start
-		if open > 0 && line[open-1] == '!' {
-			start = open + 1
-			continue
-		}
-		closeLabel := strings.Index(line[open+1:], "](")
-		if closeLabel < 0 {
-			break
-		}
-		closeLabel += open + 1
-		targetStart := closeLabel + 2
-		closeTarget := strings.IndexByte(line[targetStart:], ')')
-		if closeTarget < 0 {
-			break
-		}
-		closeTarget += targetStart
-		label := strings.TrimSpace(line[open+1 : closeLabel])
-		rawTarget := strings.TrimSpace(line[targetStart:closeTarget])
-		if first, _, ok := strings.Cut(rawTarget, " "); ok {
-			rawTarget = first
-		}
-		rawTarget = strings.Trim(rawTarget, "<>")
-		if label != "" && rawTarget != "" {
-			links = append(links, markdownLink{label: label, target: rawTarget})
-		}
-		start = closeTarget + 1
-	}
-	return links
-}
-
-func maskInlineCode(line string) string {
-	masked := []byte(line)
-	for i := 0; i < len(line); {
-		if line[i] != '`' {
-			i++
-			continue
-		}
-		runEnd := i
-		for runEnd < len(line) && line[runEnd] == '`' {
-			runEnd++
-		}
-		marker := line[i:runEnd]
-		search := runEnd
-		closingStart := -1
-		for search < len(line) {
-			next := strings.IndexByte(line[search:], '`')
-			if next < 0 {
-				break
-			}
-			next += search
-			end := next
-			for end < len(line) && line[end] == '`' {
-				end++
-			}
-			if end-next == len(marker) {
-				closingStart = next
-				break
-			}
-			search = end
-		}
-		if closingStart < 0 {
-			i = runEnd
-			continue
-		}
-		for n := i; n < closingStart+len(marker); n++ {
-			if masked[n] != '\n' && masked[n] != '\r' {
-				masked[n] = ' '
-			}
-		}
-		i = closingStart + len(marker)
-	}
-	return string(masked)
+	return out
 }
 
 func resolveLocalMarkdownTarget(sourcePath, rawTarget string) (string, bool) {

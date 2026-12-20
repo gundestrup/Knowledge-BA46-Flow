@@ -1,8 +1,8 @@
 // Package links extracts link targets from document bodies for the link
 // checks: internal markdown targets for the mandatory local check and
-// external http(s) URLs for the opt-in check-links operation. Extraction is
-// deliberately conservative — fenced code blocks and inline code spans are
-// skipped so example commands and snippets are not mistaken for references.
+// external http(s) URLs for the opt-in check-links operation. Extraction uses
+// the CommonMark AST via internal/markdown so fenced/indented code blocks and
+// inline code spans are never mistaken for references.
 package links
 
 import (
@@ -10,57 +10,25 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
+	"knowledge-ba46-flow/internal/markdown"
 	"knowledge-ba46-flow/internal/paths"
 )
 
-var (
-	// mdLink matches [text](target); the target is the first whitespace-free
-	// token inside the parens (a quoted title may follow).
-	mdLink = regexp.MustCompile(`\[[^\]]*\]\(\s*<?([^)>\s]+)>?`)
-	// bareURL finds http(s) URLs that are not part of a markdown link — the
-	// mdLink pass already captured parenthesised targets.
-	bareURL   = regexp.MustCompile(`https?://[^\s<>"'\)\]]+`)
-	inlineRaw = regexp.MustCompile("`[^`]*`")
-)
-
-// bodyLines yields body with fenced code blocks removed so neither extractor
-// chases example URLs. A fence opens/closes on a ``` or ~~~ run; indented
-// code is left alone since documentation samples there are rare and inline
-// spans are handled separately.
-func stripFences(body string) string {
-	var b strings.Builder
-	fenced := false
-	var fence string
-	for _, line := range strings.Split(body, "\n") {
-		t := strings.TrimSpace(line)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			mark := t[:3]
-			if !fenced {
-				fenced, fence = true, mark
-			} else if mark == fence {
-				fenced = false
-			}
-			continue
-		}
-		if !fenced {
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
-	}
-	return inlineRaw.ReplaceAllString(b.String(), " ")
-}
+// bareURL finds http(s) URLs in prose text that are not Markdown link
+// destinations.
+var bareURL = regexp.MustCompile(`https?://[^\s<>"'\)\]]+`)
 
 // InternalTargets returns repository-referenced markdown link targets: paths
 // that are not external URLs, anchors, mailto or absolute paths. Duplicates
 // are removed; order is first-appearance.
 func InternalTargets(body string) []string {
-	text := stripFences(body)
 	var out []string
 	seen := map[string]bool{}
-	for _, m := range mdLink.FindAllStringSubmatch(text, -1) {
-		target := strings.TrimSpace(m[1])
+	for _, link := range markdown.Links(body) {
+		target := strings.TrimSpace(link.Destination)
 		if target == "" || strings.HasPrefix(target, "#") ||
 			strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") ||
 			strings.HasPrefix(target, "/") {
@@ -77,7 +45,6 @@ func InternalTargets(body string) []string {
 // ExternalURLs returns deduplicated http(s) URLs from link targets and bare
 // text. Trailing punctuation that is almost never part of a URL is trimmed.
 func ExternalURLs(body string) []string {
-	text := stripFences(body)
 	var out []string
 	seen := map[string]bool{}
 	add := func(raw string) {
@@ -88,12 +55,17 @@ func ExternalURLs(body string) []string {
 		seen[u] = true
 		out = append(out, u)
 	}
-	for _, m := range mdLink.FindAllStringSubmatch(text, -1) {
-		if strings.HasPrefix(m[1], "http://") || strings.HasPrefix(m[1], "https://") {
-			add(m[1])
+	for _, link := range markdown.Links(body) {
+		if strings.HasPrefix(link.Destination, "http://") || strings.HasPrefix(link.Destination, "https://") {
+			add(link.Destination)
 		}
 	}
-	for _, u := range bareURL.FindAllString(text, -1) {
+	for _, segment := range markdown.TextSegments(body) {
+		for _, u := range bareURL.FindAllString(segment, -1) {
+			add(u)
+		}
+	}
+	for _, u := range markdown.AutoLinkURLs(body) {
 		add(u)
 	}
 	return out
@@ -134,52 +106,18 @@ func IsDocumentTarget(target string) bool {
 // resolved old path to its new live path. The replacement destination is the
 // new document-relative path, with the original #fragment or ?query preserved.
 // A currently resolving link is never rewritten, even if an old rename shares
-// one of its fallback candidates.
-// Fenced code blocks and inline code spans are left untouched, matching the
-// extractors. Returns the (possibly unchanged) body.
+// one of its fallback candidates. Code blocks and inline code spans are left
+// untouched because Goldmark only reports real inline links. Returns the
+// (possibly unchanged) body.
 func Retarget(docPath, body string, retarget func(oldPath string) (string, bool), exists func(string) bool) string {
-	var b strings.Builder
-	fenced := false
-	var fence string
-	for _, line := range strings.SplitAfter(body, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			mark := trimmed[:3]
-			if !fenced {
-				fenced, fence = true, mark
-			} else if mark == fence {
-				fenced = false
-			}
-			b.WriteString(line)
-			continue
-		}
-		if fenced {
-			b.WriteString(line)
-			continue
-		}
-		b.WriteString(retargetLine(docPath, line, retarget, exists))
-	}
-	return b.String()
-}
-
-// retargetLine rewrites link destinations on a single non-fenced line. Inline
-// code spans are blanked with length-preserving spaces so match offsets stay
-// valid for splicing into the original line (replacements applied
-// right-to-left).
-func retargetLine(docPath, line string, retarget func(string) (string, bool), exists func(string) bool) string {
-	if !strings.Contains(line, "](") {
-		return line
-	}
-	blanked := inlineRaw.ReplaceAllStringFunc(line, func(m string) string {
-		return strings.Repeat(" ", len(m))
-	})
+	spans := markdown.InlineLinkSpans(body)
 	type splice struct {
 		start, end int
 		repl       string
 	}
 	var splices []splice
-	for _, m := range mdLink.FindAllStringSubmatchIndex(blanked, -1) {
-		target := strings.TrimSpace(blanked[m[2]:m[3]])
+	for _, span := range spans {
+		target := strings.TrimSpace(span.Destination)
 		if target == "" || strings.HasPrefix(target, "#") ||
 			strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") ||
 			strings.HasPrefix(target, "/") {
@@ -213,13 +151,16 @@ func retargetLine(docPath, line string, retarget func(string) (string, bool), ex
 				continue
 			}
 			destination := (&url.URL{Path: filepath.ToSlash(relative)}).EscapedPath()
-			splices = append(splices, splice{m[2], m[3], destination + suffix})
+			splices = append(splices, splice{span.DestinationStart, span.DestinationEnd, destination + suffix})
 			break
 		}
 	}
-	for i := len(splices) - 1; i >= 0; i-- {
-		s := splices[i]
-		line = line[:s.start] + s.repl + line[s.end:]
+	if len(splices) == 0 {
+		return body
 	}
-	return line
+	sort.SliceStable(splices, func(i, j int) bool { return splices[i].start > splices[j].start })
+	for _, s := range splices {
+		body = body[:s.start] + s.repl + body[s.end:]
+	}
+	return body
 }

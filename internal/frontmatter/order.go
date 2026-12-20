@@ -83,6 +83,68 @@ func SemanticFrontmatterHashJSON(raw string) (string, bool) {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(SemanticFrontmatter(fields)))), true
 }
 
+// SemanticAnnotationHash fingerprints the prompt-visible candidate annotation
+// fields (title, summary, tags) while ignoring lifecycle, privacy, graph and
+// tool-owned fields.
+func SemanticAnnotationHash(fields map[string]any) string {
+	projection := maps.Clone(fields)
+	if projection == nil {
+		projection = map[string]any{}
+	}
+	delete(projection, ManagedKey)
+	delete(projection, "document_id")
+	delete(projection, "related")
+	delete(projection, "contradicted_by")
+	for key := range projection {
+		if key != "title" && key != "summary" && key != "tags" {
+			delete(projection, key)
+		}
+	}
+	return semanticProjectionHash(projection)
+}
+
+// SemanticProtectedHash fingerprints all semantic frontmatter fields except
+// the annotation fields (title, summary, tags), graph edges and tool-owned
+// fields. Lifecycle, privacy and custom metadata changes stay conservative.
+func SemanticProtectedHash(fields map[string]any) string {
+	projection := maps.Clone(fields)
+	if projection == nil {
+		projection = map[string]any{}
+	}
+	delete(projection, ManagedKey)
+	delete(projection, "document_id")
+	delete(projection, "related")
+	delete(projection, "contradicted_by")
+	delete(projection, "title")
+	delete(projection, "summary")
+	delete(projection, "tags")
+	return semanticProjectionHash(projection)
+}
+
+// SemanticGraphHash fingerprints declared graph edges by kind, normalising
+// list order and duplicates. A pure annotation change leaves this hash equal
+// even when the frontmatter bytes changed.
+func SemanticGraphHash(fields map[string]any) string {
+	graph := map[string]any{}
+	for _, kind := range GraphLinkKeys {
+		targets := StringList(fields, kind)
+		slices.Sort(targets)
+		targets = slices.Compact(targets)
+		if len(targets) > 0 {
+			graph[kind] = targets
+		}
+	}
+	return semanticProjectionHash(graph)
+}
+
+func semanticProjectionHash(projection map[string]any) string {
+	encoded, err := json.Marshal(projection)
+	if err != nil {
+		encoded = nil
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(encoded))
+}
+
 // SemanticHash fingerprints meaningful note content, not graph edges or
 // internal link destinations. Keep Canonical for proposal/source freshness.
 func SemanticHash(content string) string {

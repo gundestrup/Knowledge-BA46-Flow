@@ -261,13 +261,11 @@ func TestMergePreservesDestinationManagedMetadata(t *testing.T) {
 }
 
 // An accepted frontmatter change is the pipeline's own output — it must not
-// re-pend the document or seed dependents on the next scan. The bug: apply
-// never restamped, so every accepted fm edit re-queued the doc as if an
-// external edit had landed.
+// re-pend the document, leave it marked pending, or seed dependents on the next
+// scan. Uses a real scan and a link-bearing body so raw and semantic body hashes
+// differ, matching production rather than a minimal no-link fixture.
 func TestApplyRestampsFrontmatterChange(t *testing.T) {
-	c, db, rows := applyFixture(t, "# Note\n\nBody here.\n", []database.Suggestion{{
-		Action: "expand", Reason: "r", Confidence: 0.9, ProposedContent: "---\ntags: [x]\n---\n# Note\n\nBody here.\n",
-	}})
+	c := config.Config{RepositoryPath: t.TempDir(), MaxDocumentBytes: 200000, WriteScope: "all", Extensions: []string{".md"}}
 	prompts := filepath.Join(t.TempDir(), "prompts")
 	for name, text := range map[string]string{
 		"base.md": "B", "knowledge-base-mcp-server.md": "M",
@@ -277,6 +275,41 @@ func TestApplyRestampsFrontmatterChange(t *testing.T) {
 		os.WriteFile(filepath.Join(prompts, name), []byte(text), 0644)
 	}
 	c.PromptDirectory = prompts
+	body := "# Note\n\nSee [Other](other.md).\n"
+	if err := os.WriteFile(filepath.Join(c.RepositoryPath, "note.md"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.RepositoryPath, "other.md"), []byte("# Other\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	db, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := scanner.Scan(t.Context(), c, db); err != nil {
+		t.Fatal(err)
+	}
+	docs, err := db.Documents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc database.Document
+	for _, d := range docs {
+		if d.Path == "note.md" {
+			doc = d
+		}
+	}
+	if err := db.SaveAnalysis(t.Context(), doc, "fake", "", "", nil, []database.Suggestion{{
+		Action: "expand", Reason: "r", Confidence: 0.9,
+		ProposedContent: "---\ntags: [x]\n---\n" + body,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.PendingSuggestions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, s := range rows {
 		if err := db.Decide(t.Context(), s.ID, "accepted", ""); err != nil {
 			t.Fatal(err)
@@ -292,8 +325,23 @@ func TestApplyRestampsFrontmatterChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pending) != 0 {
-		t.Fatalf("fm-only apply must not re-pend the doc, pending=%v", pending)
+	for _, d := range pending {
+		if d.Path == "note.md" {
+			t.Fatalf("fm-only apply must not re-pend the doc, pending=%v", pending)
+		}
+	}
+	afterDocs, err := db.Documents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range afterDocs {
+		if d.Path != "note.md" {
+			continue
+		}
+		if d.Status != "analyzed" || d.AnalyzedSHA256 != d.AnalysisInputSHA256 || d.SeenBodySHA256 != d.BodySHA256 {
+			t.Fatalf("fm-only apply left stale state: status=%q analyzed=%q input=%q seenBody=%q body=%q",
+				d.Status, d.AnalyzedSHA256, d.AnalysisInputSHA256, d.SeenBodySHA256, d.BodySHA256)
+		}
 	}
 }
 
@@ -400,7 +448,7 @@ func TestApplyBodyChangeStaysPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pending) != 1 || pending[0].Path != "note.md" {
+	if len(pending) != 1 || pending[0].Path != "note.md" || pending[0].Status != "pending" {
 		t.Fatalf("body-changing apply must leave the doc pending, got %v", pending)
 	}
 }

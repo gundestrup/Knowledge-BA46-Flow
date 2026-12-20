@@ -308,6 +308,10 @@ Analysis runs in up to three stages per document:
    headings, explicit local Markdown links, and the language/framework
    inventories in `frameworks/README.md` and linked catalog READMEs. Matches
    in fenced or indented code and `no_llm_context` documents are excluded.
+   Markdown structure is parsed with goldmark's CommonMark AST, shared by
+   link extraction, semantic link projection, link retargeting and entity
+   prose scanning (reference links, nested labels and multi-backtick code are
+   handled consistently).
    The matcher is a small Go standard-library
    implementation, not an external NLP runtime. Bounded target excerpts are
    hints only; merge still requires the complete target.
@@ -334,6 +338,15 @@ with valid apply provenance is restamped instead. Changing `related` to/from
 `contradicted_by` is explicitly detected, and contradiction edges are labeled
 in the prompt. A title edit to an incoming source that leaves its graph edges
 unchanged does not refresh the target.
+
+A body-unchanged edit confined to annotation fields (title, summary or tags)
+while protected frontmatter, graph edges and semantic body stay unchanged is
+classified annotation-only using the saved own projections in evidence v3.
+Unchanged consumers whose recorded candidate evidence cites that source are
+deterministically restamped instead of receiving a full model analysis. Body,
+lifecycle/privacy, `contradicted_by`, removal, graph-kind and merge-body
+changes, and legacy evidence without the own projections, stay on the
+conservative full-analysis path.
 
 V2 evidence is upgraded lazily. Unchanged inbound paths with no newly visible
 contradiction label are restamped without a model call. When a legacy path
@@ -564,6 +577,12 @@ from its acceptance time; failure and supersession reasons remain inspectable
 through the API and dashboard. Reindex-trigger success is not another applied
 suggestion.
 
+Frontmatter-only applies whose body did not change restamp the analysis lineage
+with matching raw frontmatter/body hashes, restore the document to `analyzed`,
+refresh applied title/summary metadata, and rebuild the deterministic
+evidence record so accepted metadata edits do not re-pend or seed dependent
+re-analysis. Body-changing applies stay pending for full analysis.
+
 Before mutating any source or destination, `apply` checks the applicable
 `.kb-policy.json` file. `{"mutations":"deny"}` blocks the operation;
 malformed/unsupported policy files fail closed, and KBM-flow never changes the
@@ -589,6 +608,8 @@ the `jobs` table (history survives restarts): `POST /api/ops`
 (`{"op":"scan|analyze|run"}`), `GET /api/ops`, `GET /api/ops/{id}`.
 Report endpoints are `GET /api/report`, `POST /api/report/run`,
 `GET /api/report/jobs`, and `GET /api/report/jobs/{id}`.
+`GET /api/mcp/reindex-status` proxies the opt-in MCP server `reindex_status`
+tool for the dashboard's "MCP server index" panel when `mcp_url` is configured.
 `POST /api/shutdown` stops the server gracefully from the dashboard's Stop
 button — loopback clients only; it returns `409` while an operation is
 running unless `?force=1` is sent (the orphaned job is then swept to

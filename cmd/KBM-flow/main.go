@@ -838,7 +838,7 @@ func applyCmd() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			results, err := review.Apply(cmd.Context(), c, db)
+			results, err := review.Apply(cmd.Context(), c, db, review.WithEvidenceRestamp(analyzer.RestampAppliedEvidence))
 			if err != nil {
 				return err
 			}

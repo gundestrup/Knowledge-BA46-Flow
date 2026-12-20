@@ -222,7 +222,7 @@ func (o *ops) applyAccepted(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	results, err := review.Apply(context.WithoutCancel(r.Context()), o.c, o.db)
+	results, err := review.Apply(context.WithoutCancel(r.Context()), o.c, o.db, review.WithEvidenceRestamp(analyzer.RestampAppliedEvidence))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

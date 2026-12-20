@@ -123,31 +123,36 @@ func newRepoWalker(ctx context.Context, c config.Config, db *database.DB, seen s
 
 // RestampApplied re-fingerprints just-written files and stamps them current:
 // the file on disk now equals what the pipeline produced, so it is neither
-// pending nor an fm-drift seed for dependents. Callers pass only
-// frontmatter-level applies — body writers (expand, merge) leave real new
-// content that a full analysis should still see.
-func RestampApplied(ctx context.Context, c config.Config, db *database.DB, relPaths []string) error {
+// pending nor an fm-drift seed for dependents. It returns the paths whose
+// analysis lineage was restamped (raw body unchanged); body-changing expands
+// stay pending for a full analysis.
+func RestampApplied(ctx context.Context, c config.Config, db *database.DB, relPaths []string) ([]string, error) {
 	if len(relPaths) == 0 {
-		return nil
+		return nil, nil
 	}
 	w, err := newRepoWalker(ctx, c, db, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer w.root.Close()
+	var restamped []string
 	for _, rel := range relPaths {
 		info, err := os.Lstat(filepath.Join(c.RepositoryPath, rel))
 		if err != nil {
 			continue
 		}
 		if err := w.indexFile(rel, fs.FileInfoToDirEntry(info)); err != nil {
-			return err
+			return restamped, err
 		}
-		if err := db.MarkAppliedCurrent(ctx, rel); err != nil {
-			return err
+		current, err := db.MarkAppliedCurrent(ctx, rel)
+		if err != nil {
+			return restamped, err
+		}
+		if current {
+			restamped = append(restamped, rel)
 		}
 	}
-	return nil
+	return restamped, nil
 }
 
 // repoWalker carries the scan state behind the WalkDir callback: configuration,

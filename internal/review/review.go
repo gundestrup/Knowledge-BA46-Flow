@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -116,10 +117,32 @@ type ApplyResult struct {
 	ServerImpact string `json:"server_impact,omitempty"`
 }
 
+// ApplyOption configures post-apply restamping. The optional evidence callback
+// lives here rather than importing analyzer so the review package can stay
+// independent of analysis internals.
+type ApplyOption func(*applyOptions)
+
+type applyOptions struct {
+	restampEvidence func(context.Context, config.Config, *database.DB, []string) error
+}
+
+// WithEvidenceRestamp rebuilds deterministic evidence for frontmatter-only
+// applied paths after scanner.RestampApplied reports them. Callers wire the
+// analyzer helper explicitly to avoid a package import cycle.
+func WithEvidenceRestamp(fn func(context.Context, config.Config, *database.DB, []string) error) ApplyOption {
+	return func(o *applyOptions) { o.restampEvidence = fn }
+}
+
 // Apply executes every accepted suggestion whose source still matches the hash
 // analyzed by the LLM, and returns a per-suggestion result. Stale suggestions
 // become superseded; other failures are marked failed and do not stop the loop.
-func Apply(ctx context.Context, c config.Config, db *database.DB) ([]ApplyResult, error) {
+func Apply(ctx context.Context, c config.Config, db *database.DB, options ...ApplyOption) ([]ApplyResult, error) {
+	var opts applyOptions
+	for _, option := range options {
+		if option != nil {
+			option(&opts)
+		}
+	}
 	sugs, err := db.Accepted(ctx)
 	if err != nil {
 		return nil, err
@@ -165,8 +188,15 @@ func Apply(ctx context.Context, c config.Config, db *database.DB) ([]ApplyResult
 		for p := range restamp {
 			paths = append(paths, p)
 		}
-		if err := scanner.RestampApplied(ctx, c, db, paths); err != nil {
+		slices.Sort(paths)
+		restamped, err := scanner.RestampApplied(ctx, c, db, paths)
+		if err != nil {
 			out = append(out, ApplyResult{Status: "warning", Error: "post-apply restamp: " + err.Error(), BatchID: batch})
+		}
+		if opts.restampEvidence != nil && len(restamped) > 0 {
+			if err := opts.restampEvidence(ctx, c, db, restamped); err != nil {
+				out = append(out, ApplyResult{Status: "warning", Error: "post-apply evidence restamp: " + err.Error(), BatchID: batch})
+			}
 		}
 	}
 	if applied > 0 && c.ReindexTriggerPath != "" {

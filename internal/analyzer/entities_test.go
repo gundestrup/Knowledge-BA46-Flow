@@ -9,6 +9,21 @@ import (
 	"knowledge-ba46-flow/internal/similarity"
 )
 
+func TestEntityIndexResolvesReferenceStyleExplicitLinks(t *testing.T) {
+	index := newEntityIndex()
+	index.addExplicitMarkdownLinks("frameworks/css/README.md", `# CSS frameworks
+
+Catalog of CSS frameworks.
+
+- [UIkit][uikit] — modular CSS framework.
+
+[uikit]: uikit.md
+`)
+	if len(index.pending) != 1 || index.pending[0].targetPath != "frameworks/css/uikit.md" || index.pending[0].label != "UIkit" {
+		t.Fatalf("reference-style explicit link not resolved: %+v", index.pending)
+	}
+}
+
 func TestEntityIndexUsesCuratedFrameworkCatalogAndVisibleTargets(t *testing.T) {
 	visible := map[string]bool{
 		"frameworks/README.md":       true,

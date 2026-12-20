@@ -102,6 +102,29 @@ func FuzzInternalTargets(f *testing.F) {
 	})
 }
 
+func TestGoldmarkCodeHandlingIsConsistentAcrossOperations(t *testing.T) {
+	body := "[real](real.md) [site](https://real.example)\n\n" +
+		"````md\n```go\n[inside](inside.md) https://fenced.example\n```\n````\n\n" +
+		"    [indented](indented.md) https://indented.example\n\n" +
+		"``[multi](multi.md) https://inline.example``\n"
+	if got := InternalTargets(body); !slices.Equal(got, []string{"real.md"}) {
+		t.Fatalf("InternalTargets=%v", got)
+	}
+	if got := ExternalURLs(body); !slices.Equal(got, []string{"https://real.example"}) {
+		t.Fatalf("ExternalURLs=%v", got)
+	}
+	got := SemanticBody(body)
+	for _, preserve := range []string{"```go\n[inside](inside.md)", "    [indented](indented.md)", "``[multi](multi.md)"} {
+		if !strings.Contains(got, preserve) {
+			t.Fatalf("code changed in semantic body:\n%s", got)
+		}
+	}
+	retargeted := Retarget("doc.md", body, func(p string) (string, bool) { return "new.md", p == "real.md" }, func(p string) bool { return p == "new.md" })
+	if !strings.Contains(retargeted, "[real](new.md)") || !strings.Contains(retargeted, "[inside](inside.md)") || !strings.Contains(retargeted, "[indented](indented.md)") {
+		t.Fatalf("retarget touched code or missed live link:\n%s", retargeted)
+	}
+}
+
 // TestRetarget rewrites destinations to a moved document's new path while
 // leaving live links, code, external URLs and anchors untouched.
 func TestRetarget(t *testing.T) {

@@ -162,7 +162,7 @@ func (c *Client) post(ctx context.Context, payload any, session, protocol string
 	if err != nil {
 		return nil, nil, fmt.Errorf("mcp request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	headers := resp.Header.Clone()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
@@ -297,6 +297,6 @@ func (c *Client) closeSession(session string) {
 	req.Header.Set("Mcp-Session-Id", session)
 	resp, err := c.httpClient().Do(req)
 	if err == nil && resp != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 }

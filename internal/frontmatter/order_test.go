@@ -68,6 +68,52 @@ func TestNormalizeOrderDoesNotChangeFieldValues(t *testing.T) {
 	}
 }
 
+func TestSemanticProjectionHashesPartitionFrontmatter(t *testing.T) {
+	base := map[string]any{
+		"title": "Zebra Protocol", "summary": "Packet notes", "tags": []any{"lesson", "go"},
+		"status": "draft", "kb_policy": map[string]any{"no_llm_context": false},
+		"related": []any{"b.md", "a.md"}, "contradicted_by": []any{"c.md"},
+		"document_id": "11111111-1111-4111-8111-111111111111", "kbm": map[string]any{"freshness": map[string]any{}},
+		"custom": "value",
+	}
+	annotation, protected, graph := SemanticAnnotationHash(base), SemanticProtectedHash(base), SemanticGraphHash(base)
+
+	annotationChanged := cloneFields(base)
+	annotationChanged["title"] = "Zebra Packet Protocol"
+	annotationChanged["tags"] = []any{"lesson", "go", "monitoring"}
+	if SemanticAnnotationHash(annotationChanged) == annotation || SemanticProtectedHash(annotationChanged) != protected || SemanticGraphHash(annotationChanged) != graph {
+		t.Fatal("annotation edit must change only the annotation projection")
+	}
+
+	protectedChanged := cloneFields(base)
+	protectedChanged["status"] = "reviewed"
+	if SemanticProtectedHash(protectedChanged) == protected || SemanticAnnotationHash(protectedChanged) != annotation || SemanticGraphHash(protectedChanged) != graph {
+		t.Fatal("lifecycle edit must change only the protected projection")
+	}
+
+	graphChanged := cloneFields(base)
+	graphChanged["related"] = []any{"c.md"}
+	if SemanticGraphHash(graphChanged) == graph || SemanticAnnotationHash(graphChanged) != annotation || SemanticProtectedHash(graphChanged) != protected {
+		t.Fatal("graph edit must change only the graph projection")
+	}
+
+	reordered := cloneFields(base)
+	reordered["related"] = []any{"a.md", "b.md", "a.md"}
+	reordered["kbm"] = map[string]any{"link_check": map[string]any{"dead": []any{}}}
+	reordered["document_id"] = "22222222-2222-4222-8222-222222222222"
+	if SemanticAnnotationHash(reordered) != annotation || SemanticProtectedHash(reordered) != protected || SemanticGraphHash(reordered) != graph {
+		t.Fatal("graph order, duplicates and tool-owned fields must not change projections")
+	}
+}
+
+func cloneFields(fields map[string]any) map[string]any {
+	out := make(map[string]any, len(fields))
+	for key, value := range fields {
+		out[key] = value
+	}
+	return out
+}
+
 func TestSemanticPartsIgnoreGraphAndInternalDestinationChanges(t *testing.T) {
 	a := "---\ntitle: AEM\ntags: [cms]\nrelated: [cms/old.md]\n---\nRead [guide](../old.md#top).\n"
 	b := "---\ntitle: AEM\ntags: [cms]\nrelated: [cms/new.md]\n---\nRead [guide](../new.md#section).\n"

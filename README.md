@@ -22,7 +22,7 @@
 
 [ci-badge]: https://github.com/gundestrup/Knowledge-BA46-Flow/actions/workflows/ci.yml/badge.svg
 [ci-workflow]: https://github.com/gundestrup/Knowledge-BA46-Flow/actions/workflows/ci.yml
-[version-badge]: https://img.shields.io/badge/version-0.7.0-blue.svg
+[version-badge]: https://img.shields.io/badge/version-0.8.0-blue.svg
 [changelog]: CHANGELOG.md
 
 KBM-flow is a Go CLI + local web dashboard with **two functions**:
@@ -446,8 +446,11 @@ the images.
 
 After a successful `apply`, KBM-flow touches `<shelf>/.reindex-trigger` and
 the server's trigger watcher reindexes automatically — no manual
-`kb reindex`. See `docs/INSTALLATION.md` for the layout and the shared
-`.env` / `config.docker.json` split.
+`kb reindex`. `config.docker.json` also sets `mcp_url` so the dashboard shows
+the server's read-only `reindex_status` state (write lock, refresh progress
+and last update) using the shared `MCP_AUTH_TOKEN`. See
+`docs/INSTALLATION.md` for the layout and the shared `.env` /
+`config.docker.json` split.
 
 On Linux, Compose adds `host.docker.internal:host-gateway`. Ollama must be
 reachable from the container. If Ollama only listens on `127.0.0.1`, adjust

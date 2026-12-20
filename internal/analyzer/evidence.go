@@ -33,6 +33,53 @@ type analysisEvidence struct {
 	MergeBodies       []string               `json:"merge_bodies,omitempty"`
 	Siblings          []string               `json:"siblings,omitempty"`
 	ValidationContext string                 `json:"validation_context,omitempty"`
+	// Own* fingerprint the analyzed document's own prompt-visible partition
+	// so a later sweep can classify a title/summary/tag-only edit as
+	// annotation-only and restamp consumers instead of re-running the model.
+	OwnAnnotationSHA256 string `json:"own_annotation_sha256,omitempty"`
+	OwnProtectedSHA256  string `json:"own_protected_sha256,omitempty"`
+	OwnBodySHA256       string `json:"own_body_sha256,omitempty"`
+	OwnGraphSHA256      string `json:"own_graph_sha256,omitempty"`
+}
+
+// withOwnEvidenceProjection stamps the analyzed document's annotation,
+// protected-frontmatter, semantic-body and graph projections onto a fresh
+// evidence record.
+func withOwnEvidenceProjection(raw string, doc database.Document, fm map[string]any) string {
+	ev, ok := parseAnalysisEvidenceRecord(raw)
+	if !ok {
+		return raw
+	}
+	ev.OwnAnnotationSHA256 = frontmatter.SemanticAnnotationHash(fm)
+	ev.OwnProtectedSHA256 = frontmatter.SemanticProtectedHash(fm)
+	ev.OwnBodySHA256 = doc.SemanticBodySHA256
+	ev.OwnGraphSHA256 = frontmatter.SemanticGraphHash(fm)
+	encoded, err := json.Marshal(ev)
+	if err != nil {
+		return raw
+	}
+	return string(encoded)
+}
+
+// annotationOnlyChange reports whether the direct-pending document changed
+// only its annotation fields since the recorded analysis evidence. Missing
+// projection fields (legacy evidence) or any body/protected/graph change stay
+// conservative and return false.
+func (p *pipeline) annotationOnlyChange(doc database.Document) bool {
+	ev, ok := parseAnalysisEvidenceRecord(p.laneEvidenceJSON(doc))
+	if !ok || ev.Version < 3 || ev.OwnBodySHA256 == "" || ev.OwnProtectedSHA256 == "" || ev.OwnGraphSHA256 == "" || ev.OwnAnnotationSHA256 == "" {
+		return false
+	}
+	if ev.OwnBodySHA256 != doc.SemanticBodySHA256 {
+		return false
+	}
+	var fields map[string]any
+	if doc.FrontmatterJSON == "" || json.Unmarshal([]byte(doc.FrontmatterJSON), &fields) != nil {
+		return false
+	}
+	return ev.OwnProtectedSHA256 == frontmatter.SemanticProtectedHash(fields) &&
+		ev.OwnGraphSHA256 == frontmatter.SemanticGraphHash(fields) &&
+		ev.OwnAnnotationSHA256 != frontmatter.SemanticAnnotationHash(fields)
 }
 
 func fmLinkTargets(fields map[string]any, keys ...string) []string {
@@ -173,6 +220,7 @@ func intersectsAfter(set map[string]bool, seeds map[string]int64, generation int
 // stable when a new seed kind appears.
 type sweepSeeds struct {
 	changed             map[string]bool                // semantic/body drift → body-level evidence
+	annotationOnly      map[string]bool                // body/protected/graph unchanged; only title/summary/tags changed
 	changedFm           map[string]bool                // frontmatter drift → annotation-level evidence
 	changedNewFm        map[string]bool                // never-analyzed docs → heuristic-only seeds
 	analysisPending     map[string]bool                // already in the direct queue
@@ -191,9 +239,10 @@ type sweepSeeds struct {
 // docs with a recorded evidence set invalidate only on real evidence overlap,
 // legacy rows keep the conservative heuristic sweep until they are stamped.
 func (p *pipeline) evidenceDependents(docs []database.Document, acknowledgeRemovals bool) ([]database.Document, error) {
-	changed, changedFm, changedNewFm, analysisPending := p.pendingEvidencePaths(docs)
+	changed, annotationOnly, changedFm, changedNewFm, analysisPending := p.pendingEvidencePaths(docs)
 	seeds := &sweepSeeds{
 		changed:             visiblePathSet(changed, p.visiblePaths),
+		annotationOnly:      visiblePathSet(annotationOnly, p.visiblePaths),
 		changedFm:           visiblePathSet(changedFm, p.visiblePaths),
 		changedNewFm:        changedNewFm,
 		analysisPending:     analysisPending,
@@ -512,26 +561,14 @@ func (p *pipeline) isEvidenceDependent(doc *database.Document, seeds *sweepSeeds
 		return false, "", true, nil
 	}
 	if exactEvidence {
-		contextChanged, detail, inboundBookkeeping, err := p.recordedContextChanged(doc, fm, content, ev)
+		dep, detail, bk, err := p.exactEvidenceDependent(doc, fm, content, ev, fmEv, fullEv, bookkeepingOnly, seeds)
 		if err != nil {
 			return false, "", false, err
 		}
-		if contextChanged {
+		if dep {
 			return true, detail, false, nil
 		}
-		bookkeepingOnly = bookkeepingOnly || inboundBookkeeping
-		// New seeds and semantic projections model evidence the prompt would
-		// newly cite; persisted evidence cannot contain it yet.
-		if seeds.inboundNew[doc.Path] {
-			return true, "new inbound reference", false, nil
-		}
-		if trigger, ok := seeds.entitySource[doc.Path]; ok {
-			return true, trigger.detail(), false, nil
-		}
-		if hit, detail := p.dependsOnChangedEvidence(*doc, fm, content, seeds.changed, seeds.changedNewFm, seeds.related); hit {
-			return true, detail, false, nil
-		}
-		if err := p.restampBookkeepingOnly(doc, bookkeepingOnly, seeds); err != nil {
+		if err := p.restampBookkeepingOnly(doc, bk, seeds); err != nil {
 			return false, "", false, err
 		}
 		return false, "", false, nil
@@ -560,10 +597,48 @@ func (p *pipeline) isEvidenceDependent(doc *database.Document, seeds *sweepSeeds
 	if p := firstHitAfter(stringSet(fmLinkTargets(fm, "related", "contradicted_by", "links")), seeds.removed, seenGeneration); p != "" {
 		return true, "linked document removed: " + p, false, nil
 	}
-	if hit, detail := p.dependsOnChangedEvidence(*doc, fm, content, seeds.changed, seeds.changedFm, seeds.related); hit {
+	if hit, detail, _ := p.dependsOnChangedEvidence(*doc, fm, content, seeds.changed, seeds.changedFm, seeds.related, nil); hit {
 		return true, detail, false, nil
 	}
 	return false, "", false, nil
+}
+
+// exactEvidenceDependent checks exact recorded context and bounded projection
+// arms for one document. It reports a full-analysis dependent or whether the
+// document only needs deterministic bookkeeping restamp.
+func (p *pipeline) exactEvidenceDependent(doc *database.Document, fm map[string]any, content string, ev analysisEvidence, fmEv, fullEv map[string]bool, bookkeepingOnly bool, seeds *sweepSeeds) (bool, string, bool, error) {
+	contextChanged, detail, inboundBookkeeping, err := p.recordedContextChanged(doc, fm, content, ev)
+	if err != nil {
+		return false, "", false, err
+	}
+	if contextChanged {
+		return true, detail, false, nil
+	}
+	bookkeepingOnly = bookkeepingOnly || inboundBookkeeping
+	// An annotation-only source changes candidate title/summary/tags but not
+	// body/protected/graph context. Consumers restamp deterministic evidence
+	// rather than paying for a full model pass.
+	if firstHit(fmEv, seeds.annotationOnly) != "" || firstHit(fullEv, seeds.annotationOnly) != "" {
+		bookkeepingOnly = true
+	}
+	// New seeds and semantic projections model evidence the prompt would
+	// newly cite; persisted evidence cannot contain it yet.
+	if seeds.inboundNew[doc.Path] {
+		return true, "new inbound reference", false, nil
+	}
+	if trigger, ok := seeds.entitySource[doc.Path]; ok {
+		if seeds.annotationOnly[trigger.source] {
+			bookkeepingOnly = true
+		} else {
+			return true, trigger.detail(), false, nil
+		}
+	}
+	if hit, detail, annotationOnlyHit := p.dependsOnChangedEvidence(*doc, fm, content, seeds.changed, seeds.changedNewFm, seeds.related, seeds.annotationOnly); hit {
+		return true, detail, false, nil
+	} else if annotationOnlyHit {
+		bookkeepingOnly = true
+	}
+	return false, "", bookkeepingOnly, nil
 }
 
 // evidenceRecord returns the stored analysis evidence for doc, reconstructing
@@ -1031,14 +1106,19 @@ func addEntitySourceHit(bySource map[string]map[string]entitySourceHit, source, 
 	bySource[source][target] = hit
 }
 
-func (p *pipeline) dependsOnChangedEvidence(doc database.Document, fm map[string]any, content string, changed, changedFm map[string]bool, related map[string]embeddingTrigger) (bool, string) {
+func (p *pipeline) dependsOnChangedEvidence(doc database.Document, fm map[string]any, content string, changed, changedFm map[string]bool, related map[string]embeddingTrigger, annotationOnly map[string]bool) (bool, string, bool) {
+	annotationOnlyHit := false
 	for _, target := range frontmatter.GraphLinkTargets(fm) {
 		if t := filepath.ToSlash(strings.TrimSpace(target)); changedFm[t] {
-			return true, "linked evidence changed: " + t
+			if annotationOnly[t] {
+				annotationOnlyHit = true
+				continue
+			}
+			return true, "linked evidence changed: " + t, false
 		}
 	}
 	if trigger, ok := related[doc.Path]; ok {
-		return true, trigger.detail()
+		return true, trigger.detail(), false
 	}
 	docSignature := p.sigs[doc.Path]
 	if len(docSignature) == 0 {
@@ -1046,10 +1126,10 @@ func (p *pipeline) dependsOnChangedEvidence(doc database.Document, fm map[string
 	}
 	for _, path := range slices.Sorted(maps.Keys(changed)) {
 		if similarity.Estimate(docSignature, p.sigs[path]) >= overlapThreshold {
-			return true, "content overlap: " + path
+			return true, "content overlap: " + path, annotationOnlyHit
 		}
 	}
-	return false, ""
+	return false, "", annotationOnlyHit
 }
 
 // visibleEntityCandidateSet limits source fan-out to entity hints that reach
@@ -1079,6 +1159,58 @@ func visibleEntityCandidateSet(p *pipeline, doc database.Document, fm map[string
 		}
 	}
 	return visible, nil
+}
+
+// RestampAppliedEvidence rebuilds the deterministic evidence record for
+// frontmatter-only applies without calling a model. The applied file's
+// semantic body is unchanged, but its own validation context (for example a
+// removed invalid related target) or candidate context can differ from the
+// stored record; rebuilding avoids requeueing the applied note as a dependent.
+// Only the local evidence lane is restamped because apply restamps the local
+// analyzed_* lineage.
+func RestampAppliedEvidence(ctx context.Context, c config.Config, db *database.DB, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	models, err := resolveRunModels(c, RunOptions{})
+	if err != nil {
+		// Evidence reconstruction is local and deterministic; a missing model
+		// configuration must not block apply's restamp.
+		models = runModels{embed: c.OllamaEmbedModel}
+	}
+	p := newPipeline(ctx, c, db, Generators{}, RunOptions{}, models, false)
+	if err := p.loadCorpus(); err != nil {
+		return err
+	}
+	generation, err := db.RemovalGeneration(ctx)
+	if err != nil {
+		return err
+	}
+	byPath := make(map[string]database.Document, len(p.allDocs))
+	for _, doc := range p.allDocs {
+		byPath[doc.Path] = doc
+	}
+	unique := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		unique[path] = true
+	}
+	for _, rel := range slices.Sorted(maps.Keys(unique)) {
+		doc, ok := byPath[rel]
+		if !ok || doc.Status == "missing" {
+			continue
+		}
+		fresh, err := p.restampDoc(doc)
+		if err != nil {
+			return err
+		}
+		if fresh == "" {
+			continue
+		}
+		if err := db.RestampEvidence(ctx, rel, false, fresh, generation); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RestampEvidence rebuilds v2 evidence records for analyzed rows that lack
@@ -1161,5 +1293,5 @@ func (p *pipeline) restampDoc(doc database.Document) (string, error) {
 	}
 	_, siblingPaths := siblingContext(siblings, content)
 	_, entityPaths := entityEvidenceContext(p.c, ranked)
-	return marshalAnalysisEvidence(ranked, inbound, siblingPaths, mergeBodies, entityPaths, frontmatterContext(doc, fm, p.knownDocs)), nil
+	return withOwnEvidenceProjection(marshalAnalysisEvidence(ranked, inbound, siblingPaths, mergeBodies, entityPaths, frontmatterContext(doc, fm, p.knownDocs)), doc, fm), nil
 }

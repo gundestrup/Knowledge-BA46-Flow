@@ -1477,7 +1477,7 @@ func TestApplyProvenanceRestampsAcrossScanAndSweep(t *testing.T) {
 	if err := review.DecideCurrent(t.Context(), c, db, strconv.FormatInt(rows[0].ID, 10), "accepted", ""); err != nil {
 		t.Fatal(err)
 	}
-	results, err := review.Apply(t.Context(), c, db)
+	results, err := review.Apply(t.Context(), c, db, review.WithEvidenceRestamp(RestampAppliedEvidence))
 	if err != nil || len(results) != 1 || !results[0].Applied {
 		t.Fatalf("apply results=%+v err=%v", results, err)
 	}
@@ -2424,7 +2424,7 @@ func TestUnrecordedEvidenceFallsBackToHeuristicSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeDoc(t, c.RepositoryPath, "zebra.md",
-		"---\ntitle: Zebra Protocol\nsummary: Packet ritual reference\n---\n# Zebra Protocol\n\nDefines packet rituals.\n")
+		"---\ntitle: Zebra Protocol\nsummary: Packet ritual reference\n---\n# Zebra Protocol\n\nDefines packet rituals and beacon schedules.\n")
 	writeDoc(t, c.RepositoryPath, "sig-source.md",
 		"# Sig source\n\nharbor kettle velvet orbit mango cinder brine lattice ember tundra.\n")
 	if _, err := scanner.Scan(t.Context(), c, db); err != nil {
