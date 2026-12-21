@@ -141,7 +141,7 @@
   min-width: 13rem;
 }
 
-.report-expanded-row td {
+.report-table .report-expanded-row td {
   min-width: 0;
 }
 

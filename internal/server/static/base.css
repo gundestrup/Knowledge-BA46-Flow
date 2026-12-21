@@ -372,14 +372,6 @@ body {
   --kbm-icon-url: url("icons/zap.svg");
 }
 
-.button .kbm-icon:not(:last-child) {
-  margin-right: 0.3em;
-}
-
-.button .kbm-icon:last-child:not(:first-child) {
-  margin-left: 0.3em;
-}
-
 .tag .kbm-icon {
   margin-right: 0.25em;
 }
@@ -640,6 +632,14 @@ body {
 
 .kbm-icon-badge .kbm-icon {
   --kbm-icon-size: 55%;
+}
+
+.button .kbm-icon:not(:last-child) {
+  margin-right: 0.3em;
+}
+
+.button .kbm-icon:last-child:not(:first-child) {
+  margin-left: 0.3em;
 }
 
 @media (max-width: 1023px) {
