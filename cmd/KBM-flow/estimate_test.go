@@ -27,7 +27,7 @@ func TestPrintAnalyzeEstimateNamesEachDependent(t *testing.T) {
 	text := out.String()
 	for _, want := range []string{"2 queued directly", "+1 unchanged", "-> 3 total", "1 new inbound reference",
 		"a.md: new inbound reference [evidence v3]", "(also: embedding neighbor changed: b.md)",
-		"scores: embedding neighbor changed: b.md rank #2, cosine 0.82", "No models were called"} {
+		"scores: embedding neighbor changed: b.md rank #2, cosine 0.82", "No analysis, generation or embedding was run"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("output missing %q:\n%s", want, text)
 		}
@@ -87,5 +87,19 @@ func TestAnalyzeDryRunIsReadOnly(t *testing.T) {
 	}
 	if len(jobs) != 0 {
 		t.Fatalf("dry-run must not claim a job: %+v", jobs)
+	}
+}
+
+func TestPrintAnalyzeEstimateOmitsUnknownEvidenceVersion(t *testing.T) {
+	var out bytes.Buffer
+	printAnalyzeEstimate(&out, analyzer.Estimate{
+		Dependents: 1, Total: 1,
+		DependentDetails: []analyzer.DependentExplanation{{Path: "legacy.md", Cause: "c", Detail: "inbound graph edges changed"}},
+	})
+	if strings.Contains(out.String(), "evidence v") {
+		t.Fatalf("version 0 must not be printed as a real version:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "legacy.md: inbound graph edges changed") {
+		t.Fatalf("missing dependent line:\n%s", out.String())
 	}
 }

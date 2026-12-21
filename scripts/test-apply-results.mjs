@@ -53,7 +53,7 @@ assert.deepEqual(
 await dashboard.applyAccepted();
 assert.match(
   dashboard.notice,
-  /MCP server: 1 file\(s\) re-embed, 1 metadata-only\./,
+  /MCP server: 1 file\(s\) will re-embed, 1 should be metadata-only/,
 );
 results.splice(1, 1);
 results.push({

@@ -916,11 +916,13 @@ func restampCmd() *cobra.Command {
 }
 
 // serverImpactSuffix annotates an applied line with what the MCP server will do
-// with the written file; empty when the impact is unknown.
+// with the written file; empty when the impact is unknown. The "free" case
+// assumes the server's default FRONTMATTER_EXTRAS_WIRE_VISIBLE=false, a setting
+// KBM-flow cannot observe.
 func serverImpactSuffix(impact string) string {
 	switch impact {
 	case "free":
-		return " — MCP server: metadata-only, no re-embed"
+		return " — MCP server: metadata-only, no re-embed (default server settings)"
 	case "reembed":
 		return " — MCP server: re-embeds this file"
 	}

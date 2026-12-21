@@ -80,3 +80,18 @@ func TestLoadJudgments(t *testing.T) {
 		}
 	}
 }
+
+func TestDuplicatesAndNonPositiveKDoNotInflateMetrics(t *testing.T) {
+	relevant := map[string]int{"a": 3, "b": 1}
+	dup := []string{"a", "a", "a", "b"}
+	near(t, "recall with duplicates", RecallAtK(dup, relevant, 4), 1)
+	if got := NDCGAtK(dup, relevant, 4); got > 1+1e-9 {
+		t.Errorf("ndcg with duplicates = %.6f, must not exceed 1", got)
+	}
+	near(t, "ndcg duplicates equal deduped", NDCGAtK(dup, relevant, 4), NDCGAtK([]string{"a", "b"}, relevant, 4))
+	for _, k := range []int{0, -1} {
+		near(t, "recall k<1", RecallAtK(dup, relevant, k), 0)
+		near(t, "ndcg k<1", NDCGAtK(dup, relevant, k), 0)
+		near(t, "mrr k<1", MRRAtK(dup, relevant, k), 0)
+	}
+}

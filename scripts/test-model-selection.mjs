@@ -253,6 +253,14 @@ assert.equal(
   dashboard.dependentText(dashboard.estimateDependents()[0]),
   "new inbound reference [evidence v3] (also: embedding neighbor changed: b.md)",
 );
+// Unparseable or legacy evidence has version 0: no invented "v0" label.
+assert.equal(
+  dashboard.dependentText({
+    detail: "inbound graph edges changed",
+    evidence_version: 0,
+  }),
+  "inbound graph edges changed",
+);
 // A failed estimate surfaces the error and clears stale numbers.
 dashboard.requestJSON = async () => {
   throw new Error("boom");

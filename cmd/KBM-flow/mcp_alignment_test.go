@@ -24,11 +24,21 @@ func TestMCPServerPinAgreesAcrossDocs(t *testing.T) {
 		return string(data)
 	}
 	compose := read("docker-compose.yml")
-	m := regexp.MustCompile(`context:\s*https://github\.com/([\w.-]+/[\w.-]+?)\.git#(v\d+\.\d+\.\d+)`).FindStringSubmatch(compose)
+	m := regexp.MustCompile(`context:\s*https://github\.com/([\w.-]+/[\w.-]+?)\.git#([0-9a-f]{40})\b`).FindStringSubmatch(compose)
 	if m == nil {
-		t.Fatal("docker-compose.yml mcp-server build.context must be a git URL pinned to a vX.Y.Z tag")
+		t.Fatal("docker-compose.yml mcp-server build.context must be a git URL pinned to a full 40-character commit id (a tag can be moved)")
 	}
-	repo, tag := m[1], m[2]
+	repo, commit := m[1], m[2]
+	// The comment names the aligned tag and its short commit; the pinned
+	// commit must be that release.
+	rel := regexp.MustCompile(`Aligned release: (v\d+\.\d+\.\d+) \(([0-9a-f]{7}),`).FindStringSubmatch(compose)
+	if rel == nil {
+		t.Fatal("docker-compose.yml must state `Aligned release: vX.Y.Z (<short commit>, date)` above the build context")
+	}
+	tag := rel[1]
+	if !strings.HasPrefix(commit, rel[2]) {
+		t.Fatalf("compose pins commit %s but its comment says %s is the %s commit", commit, rel[2], tag)
+	}
 	if repo != "jeanibarz/knowledge-base-mcp-server" {
 		t.Fatalf("compose builds from %s; only the upstream repository publishes release tags", repo)
 	}

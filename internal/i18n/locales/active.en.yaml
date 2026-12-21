@@ -18,7 +18,7 @@ ui.kb.apply_confirm:
   one: "Apply {{.Count}} accepted suggestion to the repository?"
   other: "Apply {{.Count}} accepted suggestions to the repository?"
 ui.kb.apply_finished: "Apply finished: {{.Applied}} applied, {{.Failed}} failed, {{.Superseded}} superseded, {{.Blocked}} blocked."
-ui.kb.apply_server_impact: "MCP server: {{.Reembed}} file(s) re-embed, {{.Free}} metadata-only."
+ui.kb.apply_server_impact: "MCP server: {{.Reembed}} file(s) will re-embed, {{.Free}} should be metadata-only (default server settings)."
 ui.kb.apply_details: "Apply results by document"
 ui.kb.apply_outcome: "Outcome"
 ui.kb.apply_reason: "Details"

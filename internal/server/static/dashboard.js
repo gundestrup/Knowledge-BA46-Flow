@@ -481,7 +481,12 @@ window.knowledgeDashboard = () => ({
   },
 
   dependentText(dependent) {
-    let text = `${dependent.detail} [${this.t("ui.kb.estimate_evidence", "evidence")} v${dependent.evidence_version}]`;
+    let text = dependent.detail;
+    // Version 0 means the stored evidence was unparseable or legacy: say
+    // nothing rather than invent a version.
+    if (dependent.evidence_version > 0) {
+      text += ` [${this.t("ui.kb.estimate_evidence", "evidence")} v${dependent.evidence_version}]`;
+    }
     const also = dependent.also || [];
     if (also.length > 0) {
       text += ` (${this.t("ui.kb.estimate_also", "also")}: ${also.join("; ")})`;
@@ -1308,7 +1313,7 @@ window.knowledgeDashboard = () => ({
           " " +
           this.t(
             "ui.kb.apply_server_impact",
-            "MCP server: {{.Reembed}} file(s) re-embed, {{.Free}} metadata-only.",
+            "MCP server: {{.Reembed}} file(s) will re-embed, {{.Free}} should be metadata-only (default server settings).",
             { Reembed: impact.reembed, Free: impact.free },
           );
       }

@@ -29,7 +29,7 @@ ui.kb.apply_confirm:
   one: "Anvend {{.Count}} accepteret forslag i repository?"
   other: "Anvend {{.Count}} accepterede forslag i repository?"
 ui.kb.apply_finished: "Anvendelse afsluttet: {{.Applied}} anvendt, {{.Failed}} mislykkedes, {{.Superseded}} superseded, {{.Blocked}} blokeret."
-ui.kb.apply_server_impact: "MCP-server: {{.Reembed}} fil(er) re-embedder, {{.Free}} kun metadata."
+ui.kb.apply_server_impact: "MCP-server: {{.Reembed}} fil(er) re-embedder, {{.Free}} bør kun være metadata (standardindstillinger)."
 ui.kb.apply_details: "Resultater pr. dokument"
 ui.kb.apply_outcome: "Resultat"
 ui.kb.apply_reason: "Detaljer"

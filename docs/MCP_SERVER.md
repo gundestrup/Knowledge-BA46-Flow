@@ -8,13 +8,13 @@ re-embed.
 
 ## Aligned version
 
-| Item                       | Value                                                                    |
-| -------------------------- | ------------------------------------------------------------------------ |
-| Server release             | **v0.4.0** (`301fa2e`, 2026-12-12)                                       |
-| Docker source              | `jeanibarz/knowledge-base-mcp-server.git#v0.4.0` in `docker-compose.yml` |
-| Recommended minimum        | v0.4.0                                                                   |
-| Last alignment review      | 2026-12-17                                                               |
-| KBM-flow version at review | 0.6.0 (`Unreleased` changes included)                                    |
+| Item                       | Value                                                                  |
+| -------------------------- | ---------------------------------------------------------------------- |
+| Server release             | **v0.4.0** (`301fa2e`, 2026-12-12)                                     |
+| Docker source              | `jeanibarz/knowledge-base-mcp-server.git`, pinned to the v0.4.0 commit |
+| Recommended minimum        | v0.4.0                                                                 |
+| Last alignment review      | 2026-12-17                                                             |
+| KBM-flow version at review | 0.6.0 (`Unreleased` changes included)                                  |
 
 The release tags are published by the upstream repository. The
 `gundestrup/knowledge-base-mcp-server` fork carries no tags, so the compose file

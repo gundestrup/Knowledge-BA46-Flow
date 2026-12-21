@@ -16,10 +16,13 @@ services:
     # Aligned release: v0.4.0 (301fa2e, 2026-12-12) — see
     # docs/MCP_SERVER.md. Upstream publishes the release tags; the
     # gundestrup fork carries none, so do not point this at the fork's tag.
+    # Pinned by the tag's full commit id, not the tag name: a git tag can be
+    # moved, a commit id cannot. Resolve a new release with
+    #   git ls-remote https://github.com/jeanibarz/knowledge-base-mcp-server.git 'refs/tags/vX.Y.Z^{}'
     # Switch to a local checkout for development:
     #   build: ../knowledge-base-mcp-server
     build:
-      context: https://github.com/jeanibarz/knowledge-base-mcp-server.git#v0.4.0
+      context: https://github.com/jeanibarz/knowledge-base-mcp-server.git#301fa2e4b1ffa3aa2057fdd517bea8518940e906
     user: "1000:1000"
     env_file: .env
     environment:

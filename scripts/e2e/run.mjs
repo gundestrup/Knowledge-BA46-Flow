@@ -639,6 +639,57 @@ async function main() {
       notice,
     );
 
+    // The apply result carries the MCP-server impact: the seeded edit changes
+    // the body, so the server will re-embed that file.
+    check(
+      "apply notice reports the MCP server impact",
+      notice.includes("MCP server: 1 file(s) will re-embed"),
+      notice,
+    );
+
+    // The per-document dependents list ("Why unchanged notes are queued") only
+    // renders for a non-empty estimate, which the fixture never produces. Feed
+    // the live Alpine component one, so the template's CSP-parsed bindings
+    // run in a real browser and any parser error reaches the page-error budget.
+    await page.eval(
+      `(() => {
+        const root = document.querySelector("[x-data]");
+        const data = Alpine.$data(root);
+        data.estimate = {
+          pending: { analyze: 0 }, dependents: 2, analyze_total: 2,
+          dependent_details: [
+            { path: "e2e-a.md", detail: "new inbound reference", evidence_version: 3,
+              also: ["embedding neighbor changed: e2e-b.md"] },
+            { path: "e2e-legacy.md", detail: "inbound graph edges changed", evidence_version: 0 },
+          ],
+        };
+      })()`,
+    );
+    await page.waitFor(
+      `[...document.querySelectorAll("details")].some(
+        (d) => d.textContent.includes("e2e-a.md"))`,
+      5000,
+      "dependents list renders",
+    );
+    const dependentsText = await page.eval(
+      `[...document.querySelectorAll("details")].find(
+        (d) => d.textContent.includes("e2e-a.md")).textContent.replace(/\\s+/g, " ")`,
+    );
+    check(
+      "dependents list shows detail, evidence version and secondary causes",
+      dependentsText.includes(
+        "e2e-a.md: new inbound reference [evidence v3]",
+      ) &&
+        dependentsText.includes("also: embedding neighbor changed: e2e-b.md"),
+      dependentsText,
+    );
+    check(
+      "dependents list omits an unknown evidence version",
+      dependentsText.includes("e2e-legacy.md: inbound graph edges changed") &&
+        !dependentsText.includes("evidence v0"),
+      dependentsText,
+    );
+
     // Verify the fixture file was actually mutated.
     const docsList = await page.eval(
       `(async () => (await fetch("/api/suggestions?status=applied")).json())()`,

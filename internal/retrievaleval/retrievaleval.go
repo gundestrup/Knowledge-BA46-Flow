@@ -151,9 +151,24 @@ func Evaluate(judgments []Judgment, k int, rank func(query string) []string) Sum
 	return s
 }
 
+// top returns the first k distinct paths of a ranking. A path repeated by a
+// ranker counts once, at its first position, so duplicates cannot push recall
+// or nDCG above 1. k below 1 selects nothing, consistently for every metric.
 func top(ranked []string, k int) []string {
-	if k < 0 || k > len(ranked) {
-		return ranked
+	if k < 1 {
+		return nil
 	}
-	return ranked[:k]
+	seen := make(map[string]struct{}, len(ranked))
+	out := make([]string, 0, min(k, len(ranked)))
+	for _, path := range ranked {
+		if _, dup := seen[path]; dup {
+			continue
+		}
+		seen[path] = struct{}{}
+		out = append(out, path)
+		if len(out) == k {
+			break
+		}
+	}
+	return out
 }

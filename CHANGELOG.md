@@ -9,6 +9,40 @@ tag is prepared.
 
 ## [Unreleased]
 
+### Changed
+
+- The apply notice and `apply` output describe the MCP server impact of a
+  metadata-only edit as expected under the server's default settings
+  ("should be metadata-only", "(default server settings)") instead of stating
+  it as fact: `FRONTMATTER_EXTRAS_WIRE_VISIBLE=true` makes those edits re-embed
+  and KBM-flow cannot observe that setting.
+- `analyze --dry-run` ends with "No analysis, generation or embedding was run
+  and nothing was written." rather than "No models were called": model
+  selection validation may still read Ollama model metadata when `--model` or
+  `--embed-model` is given.
+- `docker-compose.yml` pins the MCP server build context to the full commit id
+  of v0.4.0 (`301fa2e…`) instead of the movable `v0.4.0` tag.
+  `TestMCPServerPinAgreesAcrossDocs` now requires a 40-character commit id and
+  checks it against the tag named in the compose comment.
+
+### Fixed
+
+- Dependents whose stored evidence is unparseable or legacy no longer display
+  a misleading `[evidence v0]` label in the dashboard or `analyze --dry-run`.
+- `retrievaleval` counts a path repeated in a ranking once, so duplicates can
+  no longer push Recall@k or nDCG@k above 1, and a `k` below 1 now selects
+  nothing consistently for every metric (nDCG previously scored 0 while Recall
+  and MRR used the whole list).
+- The `ui.kb.estimate_dependent_reasons` Danish translation is present again,
+  and the Biome schema version and two CSS specificity warnings are cleared.
+
+### Tests
+
+- The browser e2e suite renders the "Why unchanged notes are queued" list from
+  a non-empty estimate and asserts the MCP-server impact in the apply notice,
+  so a template the Alpine CSP build cannot parse fails the suite even when the
+  fixture has no dependents.
+
 ## [0.8.0] - 2026-12-20
 
 ### Added

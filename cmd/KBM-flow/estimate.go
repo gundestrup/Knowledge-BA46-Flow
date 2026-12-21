@@ -25,7 +25,10 @@ func printAnalyzeEstimate(w io.Writer, est analyzer.Estimate) {
 		fmt.Fprintf(w, "         causes: %s\n", strings.Join(causes, ", "))
 	}
 	for _, ex := range est.DependentDetails {
-		line := fmt.Sprintf("  %s: %s [evidence v%d]", ex.Path, ex.Detail, ex.EvidenceVersion)
+		line := fmt.Sprintf("  %s: %s", ex.Path, ex.Detail)
+		if ex.EvidenceVersion > 0 {
+			line += fmt.Sprintf(" [evidence v%d]", ex.EvidenceVersion)
+		}
 		if len(ex.Triggers) > 0 {
 			parts := make([]string, 0, len(ex.Triggers))
 			for _, trigger := range ex.Triggers {
@@ -38,7 +41,7 @@ func printAnalyzeEstimate(w io.Writer, est analyzer.Estimate) {
 		}
 		fmt.Fprintln(w, line)
 	}
-	fmt.Fprintln(w, "Counts use the latest scan snapshot; a real run scans first and may differ. No models were called and nothing was written.")
+	fmt.Fprintln(w, "Counts use the latest scan snapshot; a real run scans first and may differ. No analysis, generation or embedding was run and nothing was written.")
 }
 
 func triggerScoreText(trigger analyzer.DependentTrigger) string {
