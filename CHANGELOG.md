@@ -9,6 +9,8 @@ tag is prepared.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-21
+
 ### Changed
 
 - The apply notice and `apply` output describe the MCP server impact of a
