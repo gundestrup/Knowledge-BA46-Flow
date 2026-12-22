@@ -132,6 +132,9 @@ Read the document relevant to the change before editing:
   must stamp `external_*` rather than overwrite the local `analyzed_*`
   lineage. An external model receives document content off-machine — treat
   that as a privacy boundary and never make external execution implicit.
+- `internal/taskrun` runs every LLM pass for both the CLI and the HTTP server
+  and is the only place that builds Ollama clients for document work. Change a
+  lane's consent rule there, never in a caller.
 - Keep CLI and HTTP model selection behind `modelselection.Prepare`; it checks
   selected-model capabilities and requires explicit consent before cloud or
   remote document content is sent. Batch `--model` overrides generation

@@ -36,6 +36,15 @@ type Result struct {
 	IDsAssigned int
 }
 
+// Summary keeps CLI output and job rows consistent about a scan.
+func (r Result) Summary() string {
+	detail := fmt.Sprintf("Scanned %d markdown files; %d new/changed.", r.Seen, r.Changed)
+	if r.IDsAssigned > 0 {
+		detail += fmt.Sprintf(" %d document IDs assigned.", r.IDsAssigned)
+	}
+	return detail
+}
+
 // Scan walks c.RepositoryPath recursively, hashes every file matching
 // c.Extensions minus c.ExcludeExtensions and upserts it into the documents
 // table. It skips hidden entries, MCP workflow sidecars, built-in MCP

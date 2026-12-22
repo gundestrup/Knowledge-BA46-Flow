@@ -25,6 +25,10 @@ tag is prepared.
 
 - The UI pages share their head, sidebar, navigation bar and dialog through Go
   templates in `internal/server/static/partials/` instead of a copy per page.
+- The CLI and the HTTP server run LLM passes through one package,
+  `internal/taskrun`, so the consent rules for cloud and remote models are
+  defined once. When a pass of `tasks` (`all`) fails, both now name it in the
+  error and keep the finished passes in the job detail.
 - `KBM_DEV_STATIC` must point at a directory that also holds the `partials/`
   the pages use; pages are rendered from it on each request.
 

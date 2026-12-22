@@ -19,12 +19,10 @@ import (
 	"knowledge-ba46-flow/internal/database"
 	"knowledge-ba46-flow/internal/linkcheck"
 	"knowledge-ba46-flow/internal/logging"
-	"knowledge-ba46-flow/internal/modelselection"
-	"knowledge-ba46-flow/internal/ollama"
 	repositoryreport "knowledge-ba46-flow/internal/report"
 	"knowledge-ba46-flow/internal/review"
 	"knowledge-ba46-flow/internal/scanner"
-	"knowledge-ba46-flow/internal/websearch"
+	"knowledge-ba46-flow/internal/taskrun"
 )
 
 // opRequest is the POST body for starting an operation job.
@@ -118,10 +116,7 @@ func (o *ops) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if b.DryRun {
-		c, err := modelselection.Prepare(r.Context(), o.c, b.Op, modelselection.Options{
-			Model: b.Model, EmbedModel: b.EmbedModel, External: b.External, AllowCloud: b.AllowCloud,
-			AllowRemote: b.AllowRemote, WebVerify: b.WebVerify,
-		})
+		c, err := taskrun.Prepare(r.Context(), o.c, b.Op, b.runOptions())
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
@@ -137,10 +132,7 @@ func (o *ops) create(w http.ResponseWriter, r *http.Request) {
 		o.end()
 		return
 	}
-	c, err := modelselection.Prepare(r.Context(), o.c, b.Op, modelselection.Options{
-		Model: b.Model, EmbedModel: b.EmbedModel, External: b.External, AllowCloud: b.AllowCloud,
-		AllowRemote: b.AllowRemote, WebVerify: b.WebVerify,
-	})
+	c, err := taskrun.Prepare(r.Context(), o.c, b.Op, b.runOptions())
 	if err != nil {
 		o.end()
 		writeErr(w, http.StatusBadRequest, err)
@@ -408,30 +400,20 @@ func (o *ops) runOp(ctx context.Context, j database.Job, request opRequest) (str
 	switch j.Op {
 	case "scan":
 		return o.scanRepository(ctx)
-	case "analyze":
-		return o.scanThen(ctx, func() (string, error) { return o.analyze(ctx, j, request) })
-	case "run":
-		return o.scanThen(ctx, func() (string, error) { return o.analyze(ctx, j, request) })
 	case "link-check":
 		r, err := linkcheck.Run(ctx, o.c, o.db)
 		return r.Summary(), err
-	case "enrich":
-		return o.scanThen(ctx, func() (string, error) {
-			return o.enrich(ctx, o.runOptions(ctx, j, request))
-		})
-	case "embed":
-		return o.scanThen(ctx, func() (string, error) {
-			return o.embed(ctx, o.runOptions(ctx, j, request))
-		})
-	case "expand", "freshness":
-		return o.scanThen(ctx, func() (string, error) {
-			return o.task(ctx, j.Op, o.runOptions(ctx, j, request))
-		})
 	case "all":
 		return o.scanThen(ctx, func() (string, error) {
-			opts := o.runOptions(ctx, j, request)
-			analyze := func() (string, error) { return o.analyze(ctx, j, request) }
-			return o.runAll(ctx, opts, request.Model, analyze)
+			return taskrun.RunBatch(ctx, o.c, o.db, o.runOptions(ctx, j, request))
+		})
+	case "analyze", "run", "enrich", "embed", "expand", "freshness":
+		task := j.Op
+		if task == "run" {
+			task = config.TaskAnalyze // run is a scan plus analysis, like analyze
+		}
+		return o.scanThen(ctx, func() (string, error) {
+			return taskrun.Run(ctx, o.c, o.db, task, o.runOptions(ctx, j, request))
 		})
 	case "report":
 		r, err := repositoryreport.Run(ctx, o.c.Report, o.db)
@@ -454,125 +436,31 @@ func (o *ops) scanThen(ctx context.Context, run func() (string, error)) (string,
 
 func (o *ops) scanRepository(ctx context.Context) (string, error) {
 	result, err := scanner.Scan(ctx, o.c, o.db)
-	detail := fmt.Sprintf("Scanned %d markdown files; %d new/changed.", result.Seen, result.Changed)
-	if result.IDsAssigned > 0 {
-		detail += fmt.Sprintf(" %d document IDs assigned.", result.IDsAssigned)
-	}
-	return detail, err
+	return result.Summary(), err
 }
 
-func (o *ops) runOptions(ctx context.Context, job database.Job, request opRequest) analyzer.RunOptions {
+// runOptions translates the request into the options shared with the CLI.
+func (r opRequest) runOptions() analyzer.RunOptions {
 	return analyzer.RunOptions{
-		Reanalyze: request.Reanalyze, ReanalyzeAll: request.ReanalyzeAll, External: request.External,
-		Model: request.Model, EmbedModel: request.EmbedModel, AllowCloud: request.AllowCloud,
-		AllowRemote: request.AllowRemote, WebVerify: request.WebVerify,
-		Progress: func(p analyzer.Progress) {
-			if err := o.db.UpdateJobDetail(ctx, job.ID, p.String()); err != nil {
-				fmt.Printf("WARNING: could not update job #%d progress: %v\n", job.ID, err)
-			}
-		},
+		Reanalyze: r.Reanalyze, ReanalyzeAll: r.ReanalyzeAll, External: r.External,
+		Model: r.Model, EmbedModel: r.EmbedModel, AllowCloud: r.AllowCloud,
+		AllowRemote: r.AllowRemote, WebVerify: r.WebVerify,
 	}
 }
 
-func (o *ops) analyze(ctx context.Context, job database.Job, request opRequest) (string, error) {
-	model, err := o.c.TaskModel(config.TaskAnalyze, request.External, request.Model)
-	if err != nil {
-		return "", err
-	}
-	fastModel, err := o.c.TaskModel(config.TaskEnrich, false, request.Model)
-	if err != nil {
-		return "", err
-	}
-	generation := ollama.New(o.c.OllamaURL, model, o.c.RequestTimeoutSeconds,
-		o.c.OllamaNumCtx, o.c.OllamaThink, o.c.OllamaKeepAlive).
-		WithModelCheck(ollama.CapabilityCompletion, request.External || request.AllowRemote)
-	generators := analyzer.Generators{
-		Analysis: generation,
-		Enrich: ollama.New(o.c.OllamaURL, fastModel, int(o.c.EnrichmentTimeout().Seconds()),
-			o.c.OllamaNumCtx, false, o.c.OllamaKeepAlive).
-			WithOutputLimit(o.c.EnrichmentOutputTokens()).
-			WithModelCheck(ollama.CapabilityCompletion, request.External || request.AllowCloud || request.AllowRemote),
-	}
-	embedModel, err := o.c.TaskModel(config.TaskEmbed, false, request.EmbedModel)
-	if err != nil && !errors.Is(err, config.ErrNoTaskModel) {
-		return "", err
-	}
-	if embedModel != "" {
-		generators.Embed = ollama.New(o.c.OllamaURL, embedModel, o.c.RequestTimeoutSeconds,
-			0, false, o.c.OllamaKeepAlive).
-			WithModelCheck(ollama.CapabilityEmbedding, request.AllowCloud || request.AllowRemote)
-	}
-	result, err := analyzer.RunProgress(ctx, o.c, o.db, generators, o.runOptions(ctx, job, request))
-	return result.Summary(model, fastModel), err
-}
-
-func (o *ops) runAll(
-	ctx context.Context,
-	opts analyzer.RunOptions,
-	model string,
-	analyze func() (string, error),
-) (string, error) {
-	var parts []string
-	for _, name := range []string{"enrich", "embed", "expand", "freshness", "analyze"} {
-		var detail string
-		var err error
-		switch name {
-		case "enrich":
-			detail, err = o.enrich(ctx, opts)
-		case "embed":
-			// Generation and embedding overrides are independent.
-			embedOpts := opts
-			embedOpts.Model = ""
-			detail, err = o.embed(ctx, embedOpts)
-		case "analyze":
-			detail, err = analyze()
-		default:
-			detail, err = o.task(ctx, name, opts)
+// runOptions adds progress reporting on the job row.
+func (o *ops) runOptions(ctx context.Context, job database.Job, request opRequest) analyzer.RunOptions {
+	opts := request.runOptions()
+	opts.Progress = func(p analyzer.Progress) {
+		if err := o.db.UpdateJobDetail(ctx, job.ID, p.String()); err != nil {
+			fmt.Printf("WARNING: could not update job #%d progress: %v\n", job.ID, err)
 		}
-		if err != nil {
-			if errors.Is(err, config.ErrNoTaskModel) && (model == "" || name == "embed") {
-				continue
-			}
-			return strings.Join(append(parts, name+" failed"), "; ") + ": " + err.Error(), err
-		}
-		parts = append(parts, name+": "+detail)
 	}
-	return strings.Join(parts, "; "), nil
-}
-
-// enrich runs only the fast-model metadata pass.
-func (o *ops) enrich(ctx context.Context, opts analyzer.RunOptions) (string, error) {
-	m, err := o.c.TaskModel(config.TaskEnrich, false, opts.Model)
-	if err != nil {
-		return "", err
-	}
-	r, err := analyzer.RunProgress(ctx, o.c, o.db, analyzer.Generators{
-		Analysis: ollama.New(o.c.OllamaURL, m, o.c.RequestTimeoutSeconds, o.c.OllamaNumCtx, o.c.OllamaThink, o.c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowCloud || opts.AllowRemote),
-		Enrich:   ollama.New(o.c.OllamaURL, m, int(o.c.EnrichmentTimeout().Seconds()), o.c.OllamaNumCtx, false, o.c.OllamaKeepAlive).WithOutputLimit(o.c.EnrichmentOutputTokens()).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowCloud || opts.AllowRemote),
-	}, analyzer.RunOptions{
-		Reanalyze: opts.Reanalyze, ReanalyzeAll: opts.ReanalyzeAll, EnrichOnly: true, Model: m, Progress: opts.Progress,
-	})
-	return r.Summary(m, m), err
-}
-
-// embed recomputes embedding vectors for documents that lack a current one.
-func (o *ops) embed(ctx context.Context, opts analyzer.RunOptions) (string, error) {
-	override := opts.EmbedModel
-	if override == "" {
-		override = opts.Model
-	}
-	m, err := o.c.TaskModel(config.TaskEmbed, false, override)
-	if err != nil {
-		return "", err
-	}
-	r, err := analyzer.RunEmbed(ctx, o.c, o.db, analyzer.Generators{
-		Embed: ollama.New(o.c.OllamaURL, m, o.c.RequestTimeoutSeconds, 0, false, o.c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityEmbedding, opts.AllowCloud || opts.AllowRemote),
-	}, opts)
-	return r.Summary("embed", m), err
+	return opts
 }
 
 // estimateStages maps each job op to the stage keys a dry run reports on —
-// run all LLM tasks expands to the same fixed order runAll executes.
+// run all LLM tasks expands to the order RunBatch executes.
 var estimateStages = map[string][]string{
 	"analyze":   {"analyze"},
 	"run":       {"analyze"},
@@ -580,7 +468,7 @@ var estimateStages = map[string][]string{
 	"embed":     {"embed"},
 	"expand":    {"expand"},
 	"freshness": {"freshness"},
-	"all":       {"enrich", "embed", "expand", "freshness", "analyze"},
+	"all":       taskrun.Batch,
 }
 
 // estimate reports what a request would queue per stage — pending counts,
@@ -618,10 +506,7 @@ func (o *ops) estimate(w http.ResponseWriter, r *http.Request, c config.Config, 
 		}
 		warnStamp(&warnings, name, model, stamps[stampKey])
 		if name == "analyze" {
-			est, err := analyzer.EstimateAnalysis(ctx, c, o.db, analyzer.RunOptions{
-				Reanalyze: b.Reanalyze, ReanalyzeAll: b.ReanalyzeAll, External: b.External,
-				Model: b.Model, EmbedModel: b.EmbedModel, AllowCloud: b.AllowCloud,
-			})
+			est, err := analyzer.EstimateAnalysis(ctx, c, o.db, b.runOptions())
 			if err != nil {
 				writeErr(w, http.StatusBadRequest, err)
 				return
@@ -690,36 +575,27 @@ func (o *ops) documentCount(ctx context.Context) (int, error) {
 }
 
 // estimateStageModel resolves the model one stage would run with and the
-// lineage stamp the UI compares it against. skip mirrors runAll: an
-// unconfigured task model aborts a single-op request, but inside a batch only
-// a generation override keeps the stage.
+// lineage stamp the UI compares it against. skip mirrors RunBatch: a stage
+// without a configured model is left out of the estimate.
 func estimateStageModel(c config.Config, b opRequest, name string) (model, stampKey string, skip bool, err error) {
 	stampKey = name
-	var m string
 	switch name {
 	case "enrich":
 		stampKey = "enriched"
-		m, err = c.TaskModel(config.TaskEnrich, false, b.Model)
 	case "embed":
 		stampKey = "embedded"
-		override := b.EmbedModel
-		if b.Op == "embed" && override == "" {
-			override = b.Model // standalone embed accepts --model
-		}
-		m, err = c.TaskModel(config.TaskEmbed, false, override)
 	case "analyze":
 		stampKey = "analyzed"
 		if b.External {
 			stampKey = "external"
 		}
-		m, err = c.TaskModel(config.TaskAnalyze, b.External, b.Model)
-	default: // expand, freshness
-		m, err = c.TaskModel(name, b.External, b.Model)
 	}
-	if err != nil {
-		return "", stampKey, errors.Is(err, config.ErrNoTaskModel) && (b.Model == "" || name == "embed"), err
+	opts := b.runOptions()
+	if b.Op == "embed" && opts.EmbedModel == "" {
+		opts.EmbedModel = b.Model // standalone embed accepts --model
 	}
-	return m, stampKey, false, nil
+	model, skip, err = taskrun.BatchModel(c, name, opts)
+	return model, stampKey, skip, err
 }
 
 // stagePending counts the queue for the single-model stages; the analyze lane
@@ -761,22 +637,4 @@ func warnStamp(warnings *[]string, stage, resolved string, stamp database.ModelS
 		note += " — every embedded document is re-vectorized and dependent analysis can expand"
 	}
 	*warnings = append(*warnings, note)
-}
-
-// task runs a suggestion-producing pass (expand or freshness) on its lane.
-func (o *ops) task(ctx context.Context, name string, opts analyzer.RunOptions) (string, error) {
-	m, err := o.c.TaskModel(name, opts.External, opts.Model)
-	if err != nil {
-		return "", err
-	}
-	gens := analyzer.Generators{
-		Analysis: ollama.New(o.c.OllamaURL, m, o.c.RequestTimeoutSeconds, o.c.OllamaNumCtx, o.c.OllamaThink, o.c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowRemote),
-	}
-	if name == config.TaskFreshness && opts.WebVerify {
-		gens.Search = websearch.New(o.c.OllamaAPIKey)
-		verifyModel := o.c.VerifyModel(opts.External, opts.Model, m)
-		gens.Verify = ollama.New(o.c.OllamaURL, verifyModel, o.c.RequestTimeoutSeconds, o.c.OllamaNumCtx, o.c.OllamaThink, o.c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowRemote)
-	}
-	r, err := analyzer.RunTask(ctx, o.c, o.db, gens, name, opts)
-	return r.Summary(name, m), err
 }

@@ -24,16 +24,14 @@ import (
 	"knowledge-ba46-flow/internal/i18n"
 	"knowledge-ba46-flow/internal/linkcheck"
 	"knowledge-ba46-flow/internal/logging"
-	"knowledge-ba46-flow/internal/modelselection"
-	"knowledge-ba46-flow/internal/ollama"
 	repositoryreport "knowledge-ba46-flow/internal/report"
 	"knowledge-ba46-flow/internal/review"
 	"knowledge-ba46-flow/internal/scanner"
 	"knowledge-ba46-flow/internal/server"
+	"knowledge-ba46-flow/internal/taskrun"
 	"knowledge-ba46-flow/internal/taxonomy"
 	"knowledge-ba46-flow/internal/validate"
 	appversion "knowledge-ba46-flow/internal/version"
-	"knowledge-ba46-flow/internal/websearch"
 )
 
 // configPath is bound to the persistent --config flag, usable before or after
@@ -75,10 +73,10 @@ func rootCmd() *cobra.Command {
 		analyzeCmd(),
 		runCmd(),
 		restampCmd(),
-		enrichCmd(),
-		embedCmd(),
-		expandCmd(),
-		freshnessCmd(),
+		taskCmd(config.TaskEnrich, i18n.T("cli.enrich.short")),
+		taskCmd(config.TaskEmbed, i18n.T("cli.embed.short")),
+		taskCmd(config.TaskExpand, i18n.T("cli.expand.short")),
+		taskCmd(config.TaskFreshness, i18n.T("cli.freshness.short")),
 		tasksCmd(),
 		reportCmd(),
 		listCmd(),
@@ -205,43 +203,41 @@ func openAll(ctx context.Context) (config.Config, *database.DB, error) {
 
 // scan: walk the repo, hash markdown files, upsert into the documents table. No Ollama calls.
 func scanCmd() *cobra.Command {
+	return jobCmd("scan", i18n.T("cli.scan.short"), "scan",
+		func(ctx context.Context, c config.Config, db *database.DB) (string, error) {
+			r, err := scanner.Scan(ctx, c, db)
+			return r.Summary(), err
+		})
+}
+
+// jobCmd builds a flagless command that runs one deterministic job and prints
+// its summary.
+func jobCmd(use, short, op string, run func(context.Context, config.Config, *database.DB) (string, error)) *cobra.Command {
 	return &cobra.Command{
-		Use:   "scan",
-		Short: i18n.T("cli.scan.short"),
+		Use:   use,
+		Short: short,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) (runErr error) {
-			c, db, err := openAll(cmd.Context())
+			ctx := cmd.Context()
+			c, db, err := openAll(ctx)
 			if err != nil {
 				return err
 			}
 			defer db.Close()
-			ctx := cmd.Context()
-			job, stop, err := claimJob(ctx, db, "scan")
+			job, stop, err := claimJob(ctx, db, op)
 			if err != nil {
 				return err
 			}
 			defer stop()
 			detail := ""
 			defer finishJob(db, job.ID, &detail, &runErr)
-			r, err := scanner.Scan(ctx, c, db)
-			detail = fmt.Sprintf("Scanned %d markdown files; %d new/changed.", r.Seen, r.Changed)
-			if r.IDsAssigned > 0 {
-				detail += fmt.Sprintf(" %d document IDs assigned.", r.IDsAssigned)
-			}
+			detail, err = run(ctx, c, db)
 			if err == nil {
 				fmt.Fprintln(cmd.OutOrStdout(), detail)
 			}
 			return err
 		},
 	}
-}
-
-func scanSummary(result scanner.Result) string {
-	detail := fmt.Sprintf("Scanned %d markdown files; %d new/changed.", result.Seen, result.Changed)
-	if result.IDsAssigned > 0 {
-		detail += fmt.Sprintf(" %d document IDs assigned.", result.IDsAssigned)
-	}
-	return detail
 }
 
 // check-links probes the external http(s) URLs referenced by the corpus and
@@ -249,32 +245,11 @@ func scanSummary(result scanner.Result) string {
 // block — the one documented file write outside apply, since the block is
 // operational metadata the canonical content hash ignores.
 func linkCheckCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "check-links",
-		Short: i18n.T("cli.link_check.short"),
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) (runErr error) {
-			c, db, err := openAll(cmd.Context())
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			ctx := cmd.Context()
-			job, stop, err := claimJob(ctx, db, "link-check")
-			if err != nil {
-				return err
-			}
-			defer stop()
-			detail := ""
-			defer finishJob(db, job.ID, &detail, &runErr)
+	return jobCmd("check-links", i18n.T("cli.link_check.short"), "link-check",
+		func(ctx context.Context, c config.Config, db *database.DB) (string, error) {
 			r, err := linkcheck.Run(ctx, c, db)
-			detail = r.Summary()
-			if err == nil {
-				fmt.Fprintln(cmd.OutOrStdout(), detail)
-			}
-			return err
-		},
-	}
+			return r.Summary(), err
+		})
 }
 
 // claimJob refuses to start when another process (CLI or serve) already holds
@@ -326,137 +301,133 @@ func progressPrinter(w io.Writer) func(analyzer.Progress) {
 // opts into the enhanced lane (ollama_model_external, e.g. a cloud model):
 // results stamp the external_* markers and leave the local lineage untouched.
 func analyzeCmd() *cobra.Command {
-	var reanalyze, reanalyzeAll, external, allowCloud, allowRemote, dryRun bool
-	var model, embedModel string
+	var opts analyzer.RunOptions
+	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "analyze",
 		Short: i18n.T("cli.analyze.short"),
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) (runErr error) {
-			c, db, err := openAll(cmd.Context())
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			c, err = modelselection.Prepare(cmd.Context(), c, "analyze", modelselection.Options{
-				Model: model, EmbedModel: embedModel, External: external, AllowCloud: allowCloud, AllowRemote: allowRemote,
-			})
-			if err != nil {
-				return err
-			}
-			analysisModel, _ := c.TaskModel(config.TaskAnalyze, external, model)
-			ctx := cmd.Context()
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if dryRun {
-				// Read-only preview: no job row, no scan, no model call.
-				est, err := analyzer.EstimateAnalysis(ctx, c, db, analyzer.RunOptions{
-					Reanalyze: reanalyze, ReanalyzeAll: reanalyzeAll, External: external,
-					Model: model, EmbedModel: embedModel, AllowCloud: allowCloud, AllowRemote: allowRemote,
-				})
-				if err != nil {
-					return err
-				}
-				printAnalyzeEstimate(cmd.OutOrStdout(), est)
-				return nil
+				return previewAnalysis(cmd, opts)
 			}
-			job, stop, err := claimJob(ctx, db, "analyze")
-			if err != nil {
-				return err
-			}
-			defer stop()
-			detail := ""
-			defer finishJob(db, job.ID, &detail, &runErr)
-			scanResult, err := scanner.Scan(ctx, c, db)
-			if err != nil {
-				return err
-			}
-			scanDetail := scanSummary(scanResult)
-			fmt.Fprintln(cmd.OutOrStdout(), scanDetail)
-			report := progressPrinter(cmd.OutOrStdout())
-			taskDetail, err := runAnalyze(ctx, c, db, analysisModel, analyzer.RunOptions{Reanalyze: reanalyze, ReanalyzeAll: reanalyzeAll, External: external, Model: model, EmbedModel: embedModel, AllowCloud: allowCloud, AllowRemote: allowRemote, Progress: func(p analyzer.Progress) {
-				report(p)
-				_ = db.UpdateJobDetail(ctx, job.ID, p.String())
-			}})
-			if err == nil {
-				detail = scanDetail + " " + taskDetail
-				fmt.Fprintln(cmd.OutOrStdout(), taskDetail)
-			}
-			return err
+			return runTaskJob(cmd, "analyze", opts)
 		},
 	}
-	cmd.Flags().BoolVar(&reanalyze, "reanalyze", false, i18n.T("cli.flag.reanalyze"))
-	cmd.Flags().BoolVar(&reanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.reanalyze_all"))
-	cmd.Flags().BoolVar(&external, "external", false, i18n.T("cli.flag.external_analyze"))
-	cmd.Flags().StringVar(&model, "model", "", i18n.T("cli.flag.model"))
-	cmd.Flags().StringVar(&embedModel, "embed-model", "", i18n.T("cli.flag.embed_model"))
-	cmd.Flags().BoolVar(&allowCloud, "allow-cloud", false, i18n.T("cli.flag.allow_cloud"))
-	cmd.Flags().BoolVar(&allowRemote, "allow-remote", false, i18n.T("cli.flag.allow_remote"))
+	analysisFlags(cmd, &opts)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, i18n.T("cli.flag.dry_run_analyze"))
 	return cmd
 }
 
 // run: convenience combo = scan followed by analyze.
 func runCmd() *cobra.Command {
-	var reanalyze, reanalyzeAll, external, allowCloud, allowRemote bool
-	var model, embedModel string
+	var opts analyzer.RunOptions
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: i18n.T("cli.run.short"),
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) (runErr error) {
-			c, db, err := openAll(cmd.Context())
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			c, err = modelselection.Prepare(cmd.Context(), c, "run", modelselection.Options{
-				Model: model, EmbedModel: embedModel, External: external, AllowCloud: allowCloud, AllowRemote: allowRemote,
-			})
-			if err != nil {
-				return err
-			}
-			analysisModel, _ := c.TaskModel(config.TaskAnalyze, external, model)
-			ctx := cmd.Context()
-			job, stop, err := claimJob(ctx, db, "run")
-			if err != nil {
-				return err
-			}
-			defer stop()
-			detail := ""
-			defer finishJob(db, job.ID, &detail, &runErr)
-
-			r, err := scanner.Scan(ctx, c, db)
-			detail = fmt.Sprintf("Scanned %d markdown files; %d new/changed.", r.Seen, r.Changed)
-			if r.IDsAssigned > 0 {
-				detail += fmt.Sprintf(" %d document IDs assigned.", r.IDsAssigned)
-			}
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), detail)
-			report := progressPrinter(cmd.OutOrStdout())
-			progress := func(p analyzer.Progress) {
-				report(p)
-				_ = db.UpdateJobDetail(ctx, job.ID, p.String())
-			}
-			analysisDetail, err := runAnalyze(ctx, c, db, analysisModel, analyzer.RunOptions{
-				Reanalyze: reanalyze, ReanalyzeAll: reanalyzeAll, External: external, Model: model,
-				EmbedModel: embedModel, AllowCloud: allowCloud, AllowRemote: allowRemote, Progress: progress,
-			})
-			detail += " " + analysisDetail
-			if err == nil {
-				fmt.Fprintln(cmd.OutOrStdout(), analysisDetail)
-			}
-			return err
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTaskJob(cmd, "run", opts)
 		},
 	}
-	cmd.Flags().BoolVar(&reanalyze, "reanalyze", false, i18n.T("cli.flag.reanalyze"))
-	cmd.Flags().BoolVar(&reanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.reanalyze_all"))
-	cmd.Flags().BoolVar(&external, "external", false, i18n.T("cli.flag.external_analyze"))
-	cmd.Flags().StringVar(&model, "model", "", i18n.T("cli.flag.model"))
-	cmd.Flags().StringVar(&embedModel, "embed-model", "", i18n.T("cli.flag.embed_model"))
-	cmd.Flags().BoolVar(&allowCloud, "allow-cloud", false, i18n.T("cli.flag.allow_cloud"))
-	cmd.Flags().BoolVar(&allowRemote, "allow-remote", false, i18n.T("cli.flag.allow_remote"))
+	analysisFlags(cmd, &opts)
 	return cmd
+}
+
+// analysisFlags binds the options analyze and run share.
+func analysisFlags(cmd *cobra.Command, opts *analyzer.RunOptions) {
+	cmd.Flags().BoolVar(&opts.Reanalyze, "reanalyze", false, i18n.T("cli.flag.reanalyze"))
+	cmd.Flags().BoolVar(&opts.ReanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.reanalyze_all"))
+	cmd.Flags().BoolVar(&opts.External, "external", false, i18n.T("cli.flag.external_analyze"))
+	cmd.Flags().StringVar(&opts.Model, "model", "", i18n.T("cli.flag.model"))
+	cmd.Flags().StringVar(&opts.EmbedModel, "embed-model", "", i18n.T("cli.flag.embed_model"))
+	cmd.Flags().BoolVar(&opts.AllowCloud, "allow-cloud", false, i18n.T("cli.flag.allow_cloud"))
+	cmd.Flags().BoolVar(&opts.AllowRemote, "allow-remote", false, i18n.T("cli.flag.allow_remote"))
+}
+
+// openTask opens the config and database and settles the models of a run, so a
+// bad model choice or missing consent fails before a job is recorded.
+func openTask(ctx context.Context, op string, opts analyzer.RunOptions) (config.Config, *database.DB, error) {
+	c, db, err := openAll(ctx)
+	if err != nil {
+		return c, nil, err
+	}
+	if c, err = taskrun.Prepare(ctx, c, op, opts); err == nil && opts.WebVerify && c.OllamaAPIKey == "" {
+		err = errors.New("--web-verify requires OLLAMA_API_KEY in the environment or a .env file next to the config")
+	}
+	if err == nil && op != opAll {
+		_, err = taskrun.Model(c, taskOf(op), opts)
+	}
+	if err != nil {
+		return c, nil, errors.Join(err, db.Close())
+	}
+	return c, db, nil
+}
+
+// opAll is the job name of the tasks command, which runs every pass.
+const opAll = "all"
+
+// taskOf maps a job name to its LLM pass: run is a scan plus analysis.
+func taskOf(op string) string {
+	if op == "run" {
+		return config.TaskAnalyze
+	}
+	return op
+}
+
+// previewAnalysis prints the queue without a job row, scan or model call.
+func previewAnalysis(cmd *cobra.Command, opts analyzer.RunOptions) error {
+	c, db, err := openTask(cmd.Context(), "analyze", opts)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	est, err := analyzer.EstimateAnalysis(cmd.Context(), c, db, opts)
+	if err != nil {
+		return err
+	}
+	printAnalyzeEstimate(cmd.OutOrStdout(), est)
+	return nil
+}
+
+// runTaskJob is the shared body of every LLM command: settle the models, claim
+// a job, scan, run the pass (or all of them) and record the outcome.
+func runTaskJob(cmd *cobra.Command, op string, opts analyzer.RunOptions) (runErr error) {
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	c, db, err := openTask(ctx, op, opts)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	job, stop, err := claimJob(ctx, db, op)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	detail := ""
+	defer finishJob(db, job.ID, &detail, &runErr)
+	scanResult, err := scanner.Scan(ctx, c, db)
+	detail = scanResult.Summary()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, detail)
+	report := progressPrinter(out)
+	opts.Progress = func(p analyzer.Progress) {
+		report(p)
+		_ = db.UpdateJobDetail(ctx, job.ID, p.String())
+	}
+	var summary string
+	if op == opAll {
+		summary, err = taskrun.RunBatch(ctx, c, db, opts)
+	} else {
+		summary, err = taskrun.Run(ctx, c, db, taskOf(op), opts)
+	}
+	detail = strings.TrimSpace(detail + " " + summary)
+	if err == nil {
+		fmt.Fprintln(out, summary)
+	}
+	return err
 }
 
 // taskCmd builds the shared command shape for the optional per-task passes
@@ -464,162 +435,33 @@ func runCmd() *cobra.Command {
 // ollama_task_models/lane defaults or --model, preflights model capability and
 // privacy, supports --reanalyze model drift and, for expand/freshness,
 // --external.
-func taskCmd(use, short, op string, allowExternal bool, run func(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error)) *cobra.Command {
-	var reanalyze, reanalyzeAll, external, allowCloud, allowRemote, webVerify bool
-	var model, embedModel string
+func taskCmd(op, short string) *cobra.Command {
+	var opts analyzer.RunOptions
 	cmd := &cobra.Command{
-		Use:   use,
+		Use:   op,
 		Short: short,
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) (runErr error) {
-			c, db, err := openAll(cmd.Context())
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			c, err = modelselection.Prepare(cmd.Context(), c, op, modelselection.Options{
-				Model: model, EmbedModel: embedModel, External: external, AllowCloud: allowCloud,
-				AllowRemote: allowRemote, WebVerify: webVerify,
-			})
-			if err != nil {
-				return err
-			}
-			if webVerify && c.OllamaAPIKey == "" {
-				return errors.New("--web-verify requires OLLAMA_API_KEY in the environment or a .env file next to the config")
-			}
-			override := model
-			if op == config.TaskEmbed && embedModel != "" {
-				override = embedModel
-			}
-			resolved, err := c.TaskModel(op, external, override)
-			if err != nil {
-				return err
-			}
-			ctx := cmd.Context()
-			job, stop, err := claimJob(ctx, db, op)
-			if err != nil {
-				return err
-			}
-			defer stop()
-			detail := ""
-			defer finishJob(db, job.ID, &detail, &runErr)
-			scanResult, err := scanner.Scan(ctx, c, db)
-			if err != nil {
-				return err
-			}
-			detail = scanSummary(scanResult)
-			fmt.Fprintln(cmd.OutOrStdout(), detail)
-			report := progressPrinter(cmd.OutOrStdout())
-			taskDetail, err := run(ctx, c, db, resolved, analyzer.RunOptions{
-				Reanalyze: reanalyze, ReanalyzeAll: reanalyzeAll, External: external,
-				Model: model, EmbedModel: embedModel, AllowCloud: allowCloud,
-				AllowRemote: allowRemote, WebVerify: webVerify,
-				Progress: func(p analyzer.Progress) {
-					report(p)
-					_ = db.UpdateJobDetail(ctx, job.ID, p.String())
-				},
-			})
-			if err == nil {
-				detail += " " + taskDetail
-				fmt.Fprintln(cmd.OutOrStdout(), taskDetail)
-			}
-			return err
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTaskJob(cmd, op, opts)
 		},
 	}
-	cmd.Flags().BoolVar(&reanalyze, "reanalyze", false, i18n.T("cli.flag.task_reanalyze"))
-	cmd.Flags().BoolVar(&reanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.task_reanalyze_all"))
-	cmd.Flags().StringVar(&model, "model", "", i18n.T("cli.flag.task_model"))
+	cmd.Flags().BoolVar(&opts.Reanalyze, "reanalyze", false, i18n.T("cli.flag.task_reanalyze"))
+	cmd.Flags().BoolVar(&opts.ReanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.task_reanalyze_all"))
+	cmd.Flags().StringVar(&opts.Model, "model", "", i18n.T("cli.flag.task_model"))
+	cmd.Flags().BoolVar(&opts.AllowRemote, "allow-remote", false, i18n.T("cli.flag.task_allow_remote"))
+	switch op {
+	case config.TaskEnrich, config.TaskEmbed:
+		cmd.Flags().BoolVar(&opts.AllowCloud, "allow-cloud", false, i18n.T("cli.flag.task_allow_cloud"))
+	case config.TaskExpand, config.TaskFreshness:
+		cmd.Flags().BoolVar(&opts.External, "external", false, i18n.T("cli.flag.task_external"))
+	}
 	if op == config.TaskEmbed {
-		cmd.Flags().StringVar(&embedModel, "embed-model", "", i18n.T("cli.flag.task_embed_model"))
+		cmd.Flags().StringVar(&opts.EmbedModel, "embed-model", "", i18n.T("cli.flag.task_embed_model"))
 	}
-	if allowExternal {
-		cmd.Flags().BoolVar(&external, "external", false, i18n.T("cli.flag.task_external"))
-	}
-	if op == "enrich" || op == "embed" {
-		cmd.Flags().BoolVar(&allowCloud, "allow-cloud", false, i18n.T("cli.flag.task_allow_cloud"))
-	}
-	cmd.Flags().BoolVar(&allowRemote, "allow-remote", false, i18n.T("cli.flag.task_allow_remote"))
 	if op == config.TaskFreshness {
-		cmd.Flags().BoolVar(&webVerify, "web-verify", false, i18n.T("cli.flag.web_verify"))
+		cmd.Flags().BoolVar(&opts.WebVerify, "web-verify", false, i18n.T("cli.flag.web_verify"))
 	}
 	return cmd
-}
-
-// taskRunner executes one LLM pass with an already-resolved model.
-type taskRunner func(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error)
-
-func runEnrich(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error) {
-	gens := analyzer.Generators{
-		Analysis: ollama.New(c.OllamaURL, model, c.RequestTimeoutSeconds, c.OllamaNumCtx, c.OllamaThink, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowCloud || opts.AllowRemote),
-		Enrich:   ollama.New(c.OllamaURL, model, int(c.EnrichmentTimeout().Seconds()), c.OllamaNumCtx, false, c.OllamaKeepAlive).WithOutputLimit(c.EnrichmentOutputTokens()).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowCloud || opts.AllowRemote),
-	}
-	opts.EnrichOnly = true
-	opts.Model = model
-	r, err := analyzer.RunProgress(ctx, c, db, gens, opts)
-	return r.Summary(model, model), err
-}
-
-func runEmbed(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error) {
-	r, err := analyzer.RunEmbed(ctx, c, db, analyzer.Generators{
-		Embed: ollama.New(c.OllamaURL, model, c.RequestTimeoutSeconds, 0, false, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityEmbedding, opts.AllowCloud || opts.AllowRemote),
-	}, opts)
-	return r.Summary("embed", model), err
-}
-
-func runAnalyze(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error) {
-	fast, err := c.TaskModel(config.TaskEnrich, false, opts.Model)
-	if err != nil {
-		return "", err
-	}
-	gens := analyzer.Generators{
-		Analysis: ollama.New(c.OllamaURL, model, c.RequestTimeoutSeconds, c.OllamaNumCtx, c.OllamaThink, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowRemote),
-		Enrich:   ollama.New(c.OllamaURL, fast, int(c.EnrichmentTimeout().Seconds()), c.OllamaNumCtx, false, c.OllamaKeepAlive).WithOutputLimit(c.EnrichmentOutputTokens()).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowCloud || opts.AllowRemote),
-	}
-	embed, err := c.TaskModel(config.TaskEmbed, false, opts.EmbedModel)
-	if err != nil && !errors.Is(err, config.ErrNoTaskModel) {
-		return "", err
-	}
-	if embed != "" {
-		gens.Embed = ollama.New(c.OllamaURL, embed, c.RequestTimeoutSeconds, 0, false, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityEmbedding, opts.AllowCloud || opts.AllowRemote)
-	}
-	r, err := analyzer.RunProgress(ctx, c, db, gens, opts)
-	return r.Summary(model, fast), err
-}
-
-func runExpand(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error) {
-	r, err := analyzer.RunTask(ctx, c, db, analyzer.Generators{
-		Analysis: ollama.New(c.OllamaURL, model, c.RequestTimeoutSeconds, c.OllamaNumCtx, c.OllamaThink, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowRemote),
-	}, "expand", opts)
-	return r.Summary("expand", model), err
-}
-
-func runFreshness(ctx context.Context, c config.Config, db *database.DB, model string, opts analyzer.RunOptions) (string, error) {
-	gens := analyzer.Generators{
-		Analysis: ollama.New(c.OllamaURL, model, c.RequestTimeoutSeconds, c.OllamaNumCtx, c.OllamaThink, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowRemote),
-	}
-	if opts.WebVerify {
-		gens.Search = websearch.New(c.OllamaAPIKey)
-		verifyModel := c.VerifyModel(opts.External, opts.Model, model)
-		gens.Verify = ollama.New(c.OllamaURL, verifyModel, c.RequestTimeoutSeconds, c.OllamaNumCtx, c.OllamaThink, c.OllamaKeepAlive).WithModelCheck(ollama.CapabilityCompletion, opts.External || opts.AllowRemote)
-	}
-	r, err := analyzer.RunTask(ctx, c, db, gens, "freshness", opts)
-	return r.Summary("freshness", model), err
-}
-
-func enrichCmd() *cobra.Command {
-	return taskCmd("enrich", i18n.T("cli.enrich.short"), "enrich", false, runEnrich)
-}
-
-func embedCmd() *cobra.Command {
-	return taskCmd("embed", i18n.T("cli.embed.short"), "embed", false, runEmbed)
-}
-
-func expandCmd() *cobra.Command {
-	return taskCmd("expand", i18n.T("cli.expand.short"), "expand", true, runExpand)
-}
-
-func freshnessCmd() *cobra.Command {
-	return taskCmd("freshness", i18n.T("cli.freshness.short"), "freshness", true, runFreshness)
 }
 
 // tasks runs every LLM-backed pass in one job — enrichment, embedding
@@ -628,97 +470,23 @@ func freshnessCmd() *cobra.Command {
 // given. Embedding uses its independent override or configured default. Tasks without
 // a configured model are skipped, not failed.
 func tasksCmd() *cobra.Command {
-	var reanalyze, reanalyzeAll, external, allowCloud, allowRemote, webVerify bool
-	var model, embedModel string
+	var opts analyzer.RunOptions
 	cmd := &cobra.Command{
 		Use:   "tasks",
 		Short: i18n.T("cli.tasks.short"),
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) (runErr error) {
-			c, db, err := openAll(cmd.Context())
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			c, err = modelselection.Prepare(cmd.Context(), c, "all", modelselection.Options{
-				Model: model, EmbedModel: embedModel, External: external, AllowCloud: allowCloud,
-				AllowRemote: allowRemote, WebVerify: webVerify,
-			})
-			if err != nil {
-				return err
-			}
-			if webVerify && c.OllamaAPIKey == "" {
-				return errors.New("--web-verify requires OLLAMA_API_KEY in the environment or a .env file next to the config")
-			}
-			ctx := cmd.Context()
-			job, stop, err := claimJob(ctx, db, "all")
-			if err != nil {
-				return err
-			}
-			defer stop()
-			detail := ""
-			defer finishJob(db, job.ID, &detail, &runErr)
-			scanResult, err := scanner.Scan(ctx, c, db)
-			if err != nil {
-				return err
-			}
-			detail = scanSummary(scanResult)
-			fmt.Fprintln(cmd.OutOrStdout(), detail)
-			report := progressPrinter(cmd.OutOrStdout())
-			opts := analyzer.RunOptions{
-				Reanalyze: reanalyze, ReanalyzeAll: reanalyzeAll, External: external,
-				Model: model, EmbedModel: embedModel, AllowCloud: allowCloud,
-				AllowRemote: allowRemote, WebVerify: webVerify,
-				Progress: func(p analyzer.Progress) {
-					report(p)
-					_ = db.UpdateJobDetail(ctx, job.ID, p.String())
-				},
-			}
-			runners := []struct {
-				name string
-				run  taskRunner
-			}{
-				{"enrich", runEnrich},
-				{"embed", runEmbed},
-				{"expand", runExpand},
-				{"freshness", runFreshness},
-				{"analyze", runAnalyze},
-			}
-			parts := []string{detail}
-			for _, t := range runners {
-				// Generation and embedding overrides are independent.
-				taskModel, taskOpts := model, opts
-				if t.name == "embed" {
-					taskModel, taskOpts.Model = embedModel, ""
-				}
-				m, err := c.TaskModel(t.name, external, taskModel)
-				if err != nil {
-					if errors.Is(err, config.ErrNoTaskModel) && (model == "" || t.name == "embed") {
-						continue
-					}
-					detail = strings.Join(parts, "; ")
-					return err
-				}
-				summary, err := t.run(ctx, c, db, m, taskOpts)
-				if err != nil {
-					detail = strings.Join(parts, "; ")
-					return fmt.Errorf("%s: %w", t.name, err)
-				}
-				parts = append(parts, t.name+": "+summary)
-			}
-			detail = strings.Join(parts, "; ")
-			fmt.Fprintln(cmd.OutOrStdout(), detail)
-			return nil
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTaskJob(cmd, opAll, opts)
 		},
 	}
-	cmd.Flags().BoolVar(&reanalyze, "reanalyze", false, i18n.T("cli.flag.task_reanalyze"))
-	cmd.Flags().BoolVar(&reanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.tasks_reanalyze_all"))
-	cmd.Flags().BoolVar(&external, "external", false, i18n.T("cli.flag.tasks_external"))
-	cmd.Flags().BoolVar(&allowCloud, "allow-cloud", false, i18n.T("cli.flag.allow_cloud"))
-	cmd.Flags().BoolVar(&allowRemote, "allow-remote", false, i18n.T("cli.flag.allow_remote"))
-	cmd.Flags().BoolVar(&webVerify, "web-verify", false, i18n.T("cli.flag.web_verify"))
-	cmd.Flags().StringVar(&model, "model", "", i18n.T("cli.flag.tasks_model"))
-	cmd.Flags().StringVar(&embedModel, "embed-model", "", i18n.T("cli.flag.embed_model"))
+	cmd.Flags().BoolVar(&opts.Reanalyze, "reanalyze", false, i18n.T("cli.flag.task_reanalyze"))
+	cmd.Flags().BoolVar(&opts.ReanalyzeAll, "reanalyze-all", false, i18n.T("cli.flag.tasks_reanalyze_all"))
+	cmd.Flags().BoolVar(&opts.External, "external", false, i18n.T("cli.flag.tasks_external"))
+	cmd.Flags().BoolVar(&opts.AllowCloud, "allow-cloud", false, i18n.T("cli.flag.allow_cloud"))
+	cmd.Flags().BoolVar(&opts.AllowRemote, "allow-remote", false, i18n.T("cli.flag.allow_remote"))
+	cmd.Flags().BoolVar(&opts.WebVerify, "web-verify", false, i18n.T("cli.flag.web_verify"))
+	cmd.Flags().StringVar(&opts.Model, "model", "", i18n.T("cli.flag.tasks_model"))
+	cmd.Flags().StringVar(&opts.EmbedModel, "embed-model", "", i18n.T("cli.flag.embed_model"))
 	return cmd
 }
 
