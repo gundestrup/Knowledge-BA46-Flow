@@ -193,6 +193,8 @@ repositories, configured via `repos.yml` + `policy.yml` and reached at
   CodeFactor, Semgrep findings (needs tokens; `--no-remote` for local-only)
 - **Fleet drift** — Ruby gem and npm dependency versions vs policy and
   latest releases, including Node version drift
+- **Open work** — todo files and TODO/FIXME/HACK/BUG comments per repository,
+  at `/report/todos`
 - **Policy comparison** — sortable table, filters for open PRs, Semgrep
   findings, Sonar issues, and combinations
 

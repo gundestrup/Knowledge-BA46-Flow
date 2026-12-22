@@ -1,0 +1,59 @@
+<div
+  class="modal"
+  :class="{ 'is-active': dialog }"
+  x-cloak
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="kbm-dialog-title"
+  @keydown.escape.window="dialog && resolveDialog(false)"
+>
+  <div class="modal-background" @click="resolveDialog(false)"></div>
+  <div class="modal-card" @keydown.tab="trapDialogFocus($event)">
+    <header class="modal-card-head">
+      <p
+        class="modal-card-title"
+        id="kbm-dialog-title"
+        x-text="dialogTitle()"
+      ></p>
+      <button
+        type="button"
+        class="delete"
+        :aria-label="t('ui.common.close', 'Close')"
+        @click="resolveDialog(false)"
+      ></button>
+    </header>
+    <section class="modal-card-body">
+      <p x-text="dialogMessage()"></p>
+      <div class="field mt-3" x-show="dialogIsPrompt()">
+        <div class="control">
+          <input
+            class="input"
+            type="text"
+            x-model="dialogInput"
+            x-ref="dialogInputEl"
+            :aria-label="dialogMessage()"
+            @keydown.enter="resolveDialog(true)"
+          />
+        </div>
+      </div>
+    </section>
+    <footer class="modal-card-foot">
+      <div class="buttons">
+        <button
+          type="button"
+          class="button is-success"
+          data-dialog-confirm
+          x-ref="dialogConfirmEl"
+          x-text="dialogConfirmLabel()"
+          @click="resolveDialog(true)"
+        ></button>
+        <button
+          type="button"
+          class="button"
+          x-text="t('ui.common.cancel', 'Cancel')"
+          @click="resolveDialog(false)"
+        ></button>
+      </div>
+    </footer>
+  </div>
+</div>

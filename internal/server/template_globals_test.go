@@ -39,15 +39,15 @@ var forbiddenGlobals = []string{
 }
 
 func TestTemplatesAvoidForbiddenGlobals(t *testing.T) {
-	entries, err := os.ReadDir("static")
-	if err != nil {
-		t.Fatalf("read static dir: %v", err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".html") {
-			continue
+	var paths []string
+	for _, pattern := range []string{"static/*.html", "static/partials/*.html"} {
+		matches, err := filepath.Glob(pattern)
+		if err != nil || len(matches) == 0 {
+			t.Fatalf("glob %s: %d matches, %v", pattern, len(matches), err)
 		}
-		path := filepath.Join("static", entry.Name())
+		paths = append(paths, matches...)
+	}
+	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)

@@ -9,6 +9,25 @@ tag is prepared.
 
 ## [Unreleased]
 
+### Added
+
+- Open-work page at `/report/todos`: an overview per registered repository of
+  todo files (`TODO.md`, `NAME.todo.md`, `NAME.todo.PART.md`) and code comments
+  tagged TODO, FIXME, HACK or BUG, with file and line. NOTE and WARNING are
+  collected too and shown on request. The repository table on `/report` links
+  each repository to its entries. The scan runs with the local report checks,
+  uses no model, and writes nothing to the repositories. See `docs/REPORT.md`.
+- `GET /api/report` returns `todos` per repository and `todo_files`,
+  `todo_open` and `todo_markers` in the summary (snapshot schema version 5).
+  Run a report once to fill them for an existing database.
+
+### Changed
+
+- The UI pages share their head, sidebar, navigation bar and dialog through Go
+  templates in `internal/server/static/partials/` instead of a copy per page.
+- `KBM_DEV_STATIC` must point at a directory that also holds the `partials/`
+  the pages use; pages are rendered from it on each request.
+
 ## [0.8.1] - 2026-12-21
 
 ### Changed

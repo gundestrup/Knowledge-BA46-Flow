@@ -1,7 +1,7 @@
 package report
 
 const (
-	ReportSchemaVersion      = 4
+	ReportSchemaVersion      = 5
 	ReportGemBaselineVersion = 3
 )
 

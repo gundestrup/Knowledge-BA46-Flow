@@ -354,9 +354,9 @@ edit to Alpine expressions or component methods.
 
 The UI pages and assets are embedded in the binary, so a rebuild is normally
 needed before an edit is visible. Point `KBM_DEV_STATIC` at the static
-directory and `serve` reads `index.html`, `knowledge.html`, `report.html`,
-and every `/static/` file from disk on each request — save the file and
-refresh the browser; no rebuild or process restart:
+directory and `serve` reads the pages, their shared `partials/`, and every
+`/static/` file from disk on each request — save the file and refresh the
+browser; no rebuild or process restart:
 
 ```bash
 KBM_DEV_STATIC=internal/server/static ./KBM-flow serve --config config.json
@@ -364,6 +364,13 @@ KBM_DEV_STATIC=internal/server/static ./KBM-flow serve --config config.json
 
 `KBM_DEV_STATIC` is for development only; an unset value or a path that is
 not a directory falls back to the embedded assets.
+
+The pages are Go templates with `[[ ]]` delimiters, because `{{.Name}}` is
+already used for translation placeholders. The head, sidebar, navigation bar
+and dialog live once in `internal/server/static/partials/`; a page includes
+them with `[[ template "sidebar.html" . ]]`, and `internal/server/pages.go`
+holds each page's title and active sidebar entry. Use a partial for markup
+shared between pages and an Alpine `x-for` for repetition inside one page.
 
 ## Test-log audit
 

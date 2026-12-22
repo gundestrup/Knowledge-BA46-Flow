@@ -1074,29 +1074,6 @@ window.knowledgeDashboard = () => ({
     }
   },
 
-  // runningJobs merges knowledge ops (/api/ops) and report jobs
-  // (/api/report/jobs) — the ops manager is single-slot, so a running
-  // report job blocks knowledge ops and must stay visible here.
-  runningJobs() {
-    return [...(this.jobs || []), ...(this.reportJobs || [])].filter(
-      (j) => j.status === "running",
-    );
-  },
-
-  // jobPhase parses the inner N/M of a phase-qualified detail for the
-  // current-operation bar — see report.js for the same helper.
-  jobPhase(job) {
-    const m = (job?.detail || "").match(/\d+\/\d+/g); // NOSONAR — linear match, no backtracking
-    if (!m || m.length < 2) return null;
-    const [a, b] = m[1].split("/").map(Number);
-    return b ? Math.round((a / b) * 100) : null;
-  },
-
-  jobPercent(job) {
-    const m = /(\d+)\/(\d+)/.exec(job?.detail || ""); // NOSONAR — linear match, no backtracking
-    return m && +m[2] > 0 ? Math.round((+m[1] / +m[2]) * 100) : null;
-  },
-
   async refreshJobs() {
     try {
       const [jobs, reportJobs] = await Promise.all([

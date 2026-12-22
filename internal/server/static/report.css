@@ -252,3 +252,12 @@ a.report-scanner:hover,
   position: relative;
   height: 260px;
 }
+
+/* Entries inside an expanded repository on the open-work page. */
+.todo-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  padding: 0.15rem 0;
+}

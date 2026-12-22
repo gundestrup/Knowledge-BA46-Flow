@@ -455,6 +455,12 @@ body {
   color: rgba(230, 236, 232, 0.78);
 }
 
+/* Sub-entries line up with the label of their parent, past its icon. */
+.kbm-aside-menu .menu-list ul a {
+  padding-left: 3.2rem;
+  font-size: 1rem;
+}
+
 .kbm-aside-menu .menu-list a:hover {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.06);

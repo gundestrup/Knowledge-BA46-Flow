@@ -1,4 +1,4 @@
-// Shared helpers for the three workspace pages (index, knowledge, report).
+// Shared helpers for the workspace pages (index, knowledge, report, todos).
 // Each Alpine component spreads `...window.kbm` into its data object, so
 // `this` still resolves to the component and its own state — the fields
 // below are per-component copies, not cross-page globals. Plain script —
@@ -174,6 +174,32 @@ window.kbm = {
       tension: 0.2,
       ...extra,
     };
+  },
+
+  // runningJobs merges every job list a page loads — the ops manager is
+  // single-slot, so a knowledge op blocks report runs and vice versa, and
+  // each must stay visible on the other's page.
+  runningJobs() {
+    return [
+      ...(this.jobs || []),
+      ...(this.opsJobs || []),
+      ...(this.reportJobs || []),
+    ].filter((job) => job.status === "running");
+  },
+
+  jobPercent(job) {
+    const m = /(\d+)\/(\d+)/.exec(job?.detail || ""); // NOSONAR — linear match, no backtracking
+    return m && +m[2] > 0 ? Math.round((+m[1] / +m[2]) * 100) : null;
+  },
+
+  // jobPhase parses the second N/M in a detail line — the inner phase
+  // counter inside "12/27: remote 3/12: repo — sonar" — for the
+  // current-operation bar. Returns null for single-counter details.
+  jobPhase(job) {
+    const m = (job?.detail || "").match(/\d+\/\d+/g); // NOSONAR — linear match, no backtracking
+    if (!m || m.length < 2) return null;
+    const [a, b] = m[1].split("/").map(Number);
+    return b ? Math.round((a / b) * 100) : null;
   },
 
   jobTagClass(status) {

@@ -109,10 +109,21 @@ async function buildFixture(tmp) {
     const dir = join(reportDir, name);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "README.md"), `# ${name}\n`);
+    // Only repo-two has open work: a todo file and tagged comments.
+    if (name === "repo-two") {
+      await writeFile(
+        join(dir, "README.todo.md"),
+        "# Plan\n\n## Later\n\n- [ ] e2e open item\n- [x] e2e done item\n",
+      );
+      await writeFile(
+        join(dir, "main.go"),
+        "package main\n\n// TODO: e2e code marker\n// NOTE: e2e info marker\n",
+      );
+    }
     git(["init", "-q"], dir);
     // repo-two commits its README — a clean tree — while repo-one keeps the
     // README untracked so the working-tree filter has one repo per state.
-    if (name === "repo-two") git(["add", "README.md"], dir);
+    if (name === "repo-two") git(["add", "."], dir);
     git(
       [
         "-c",
@@ -1205,6 +1216,88 @@ async function main() {
       30000,
     );
 
+    console.log("\nOpen-work page");
+    check(
+      "report links the repository with open work, and only that one",
+      (await page.eval(
+        `[...document.querySelectorAll('a[href^="/report/todos?repo="]')]
+          .filter((a) => a.offsetParent !== null)
+          .map((a) => a.getAttribute("href") + "|" + a.textContent.trim()).join(";")`,
+      )) === "/report/todos?repo=repo-two|Open work: 2 items, 1 todo files",
+    );
+    const todoRows = `[...document.querySelectorAll("tr.todo-repo-row strong")].map((el) => el.textContent).join(",")`;
+    const todoDetail = `(document.querySelector("tr.report-expanded-row")?.textContent || "").replace(/\\s+/g, " ")`;
+    await page.client.send("Page.navigate", {
+      url: `${baseURL}/report/todos?repo=repo-two`,
+    });
+    await page.waitFor(
+      `document.querySelector("tr.report-expanded-row")`,
+      10000,
+      "linked repository opens expanded",
+    );
+    check(
+      "sidebar highlights only the open-work page",
+      (await page.eval(
+        `[...document.querySelectorAll(".kbm-aside a.is-active")].map((a) => a.getAttribute("href")).join()`,
+      )) === "/report/todos",
+    );
+    check(
+      "tiles show open items, todo files and open markers",
+      (await page.eval(
+        `[...document.querySelectorAll(".kbm-tile .stat-number")].map((el) => el.textContent).join()`,
+      )) === "1,1,1",
+    );
+    const openDetail = await page.eval(todoDetail);
+    check(
+      "detail lists the open item and the marker with its line",
+      openDetail.includes("e2e open item") &&
+        openDetail.includes("e2e code marker") &&
+        openDetail.includes("main.go:3"),
+      openDetail,
+    );
+    check(
+      "done items and NOTE markers stay out of the open list",
+      !openDetail.includes("e2e done item") &&
+        !openDetail.includes("e2e info marker"),
+      openDetail,
+    );
+    await page.eval(
+      `document.querySelector('input[x-model="showInfo"]').click()`,
+    );
+    await page.waitFor(
+      `${todoDetail}.includes("e2e info marker")`,
+      5000,
+      "NOTE toggle adds information markers",
+    );
+    await page.eval(`(() => {
+      const el = document.querySelector('input[x-model="filter"]');
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    check(
+      "repositories without open work are hidden by default",
+      (await page.eval(todoRows)) === "repo-two",
+    );
+    await page.eval(
+      `document.querySelector('input[x-model="showEmpty"]').click()`,
+    );
+    await page.waitFor(
+      `${todoRows} === "repo-two,repo-one"`,
+      5000,
+      "toggle shows every repository",
+    );
+    page.requests = [];
+    await page.clickUntilRequest(
+      "Scan repositories",
+      "POST",
+      "/api/report/run?no_remote=1",
+    );
+    await page.waitFor(
+      `!Alpine.$data(document.body).busy && ${todoRows}.includes("repo-two")`,
+      30000,
+      "scan completes",
+    );
+
     console.log("\nMobile viewport");
     await page.client.send("Emulation.setDeviceMetricsOverride", {
       width: 390,
@@ -1238,6 +1331,20 @@ async function main() {
       "report has no page-level horizontal overflow",
       reportWidth.scroll <= reportWidth.client + 1,
       JSON.stringify(reportWidth),
+    );
+    await page.client.send("Page.navigate", {
+      url: `${baseURL}/report/todos?repo=repo-two`,
+    });
+    await page.waitFor(
+      `document.querySelector("tr.report-expanded-row")`,
+      10000,
+      "open work loaded at narrow viewport",
+    );
+    const todosWidth = await page.eval(widthInfo);
+    check(
+      "open work has no page-level horizontal overflow",
+      todosWidth.scroll <= todosWidth.client + 1,
+      JSON.stringify(todosWidth),
     );
     await page.client.send("Page.navigate", { url: `${baseURL}/knowledge` });
     await page.waitFor(

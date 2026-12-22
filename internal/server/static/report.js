@@ -8,9 +8,7 @@
 window.repoReportDashboard = () => ({
   snapshot: { configured: false, repos: [], summary: {} },
   snapshotLoaded: false,
-  jobs: [],
   reportHistory: [],
-  busy: false,
   error: "",
   notice: "",
   filter: "",
@@ -22,13 +20,13 @@ window.repoReportDashboard = () => ({
   expandedRepo: null,
   reportPage: 0,
   reportPageSize: 8,
-  pollTimer: null,
 
   async init() {
     await Promise.all([this.loadI18n(), this.refresh()]);
   },
 
   ...window.kbm,
+  ...window.kbmReportRuns,
 
   async refresh() {
     try {
@@ -55,92 +53,6 @@ window.repoReportDashboard = () => ({
     } catch (error) {
       this.error = error.message;
     }
-  },
-
-  // Job progress is small; fetch the full report only once the run finishes.
-  async pollJobs() {
-    try {
-      const [jobs, opsJobs] = await Promise.all([
-        this.requestJSON("/api/report/jobs"),
-        this.requestJSON("/api/ops"),
-      ]);
-      this.jobs = jobs;
-      this.opsJobs = opsJobs;
-      const wasBusy = this.busy;
-      this.busy = this.runningJobs().length > 0;
-      if (wasBusy && !this.busy) {
-        this.notice = "";
-        await this.refresh();
-      } else {
-        this.schedulePoll();
-      }
-    } catch (error) {
-      this.error = error.message;
-    }
-  },
-
-  async startReport(options = {}) {
-    if (typeof options === "boolean") options = { localOnly: options };
-    this.error = "";
-    this.notice = "";
-    try {
-      const query = new URLSearchParams();
-      if (options.localOnly) query.set("no_remote", "1");
-      if (options.force) {
-        query.set("force", "1");
-        if (!options.localOnly) query.set("remote", "1");
-      }
-      if (options.repo) query.set("repo", options.repo);
-      const encodedQuery = query.toString();
-      const suffix = encodedQuery ? `?${encodedQuery}` : "";
-      const path = `/api/report/run${suffix}`;
-      await this.requestJSON(path, { method: "POST" });
-      this.busy = true;
-      const scope = options.localOnly
-        ? this.t("ui.report.scope_local", "Local")
-        : this.t("ui.report.scope_full", "Full");
-      const target = options.repo
-        ? this.t("ui.report.for_repo", " for {{.Repo}}", { Repo: options.repo })
-        : "";
-      this.notice = this.t(
-        "ui.report.report_started",
-        "{{.Scope}} report started{{.Target}}.",
-        {
-          Scope: scope,
-          Target: target,
-        },
-      );
-      await this.pollJobs();
-    } catch (error) {
-      this.error = error.message;
-    }
-  },
-
-  // Knowledge ops block report runs too (single job slot) — show both.
-  runningJobs() {
-    return [...(this.jobs || []), ...(this.opsJobs || [])].filter(
-      (j) => j.status === "running",
-    );
-  },
-
-  jobPercent(job) {
-    const m = /(\d+)\/(\d+)/.exec(job?.detail || ""); // NOSONAR — linear match, no backtracking
-    return m && +m[2] > 0 ? Math.round((+m[1] / +m[2]) * 100) : null;
-  },
-
-  // jobPhase parses the second N/M in a detail line — the inner phase
-  // counter inside "12/27: remote 3/12: repo — sonar" — for the
-  // current-operation bar. Returns null for single-counter details.
-  jobPhase(job) {
-    const m = (job?.detail || "").match(/\d+\/\d+/g); // NOSONAR — linear match, no backtracking
-    if (!m || m.length < 2) return null;
-    const [a, b] = m[1].split("/").map(Number);
-    return b ? Math.round((a / b) * 100) : null;
-  },
-
-  schedulePoll() {
-    clearTimeout(this.pollTimer);
-    this.pollTimer = this.busy ? setTimeout(() => this.pollJobs(), 1500) : null;
   },
 
   statusText() {
@@ -1013,6 +925,25 @@ window.repoReportDashboard = () => ({
       : this.t("ui.report.drift_commits", "+{{.Count}} commits", {
           Count: repo.sync.drift,
         });
+  },
+
+  hasTodos(repo) {
+    return (repo.todos?.file_count || 0) > 0 || this.openMarkers(repo) > 0;
+  },
+
+  todosUrl(repo) {
+    return `/report/todos?repo=${encodeURIComponent(repo.name)}`;
+  },
+
+  todosText(repo) {
+    return this.t(
+      "ui.report.open_work",
+      "Open work: {{.Open}} items, {{.Files}} todo files",
+      {
+        Open: (repo.todos?.open || 0) + this.openMarkers(repo),
+        Files: repo.todos?.file_count || 0,
+      },
+    );
   },
 
   npmProjectText(repo) {

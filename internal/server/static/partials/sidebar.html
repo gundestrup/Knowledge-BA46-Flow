@@ -1,0 +1,102 @@
+<aside class="kbm-aside" :class="{ 'is-open': navOpen }">
+  <div class="kbm-aside-brand">
+    <picture class="kbm-aside-logo-picture">
+      <source srcset="/static/logo.avif" type="image/avif" />
+      <img
+        class="kbm-aside-logo"
+        src="/static/logo.png"
+        width="128"
+        height="128"
+        alt=""
+      />
+    </picture>
+    <span>KBM-flow</span>
+  </div>
+  <nav class="kbm-aside-menu" aria-label="Primary">
+    <p class="menu-label" x-text="t('ui.common.workspaces', 'Workspaces')">
+      Workspaces
+    </p>
+    <ul class="menu-list">
+      <li>
+        <a href="/" class="[[ if eq .Active `home` ]]is-active[[ end ]]">
+          <span class="kbm-icon icon-house" aria-hidden="true"></span>
+          <span x-text="t('ui.common.home', 'Home')">Home</span>
+        </a>
+      </li>
+      <li>
+        <a
+          href="/knowledge"
+          class="[[ if eq .Active `knowledge` ]]is-active[[ end ]]"
+        >
+          <span class="kbm-icon icon-book-open" aria-hidden="true"></span>
+          <span x-text="t('ui.common.knowledge', 'Knowledge')">Knowledge</span>
+        </a>
+        [[ if eq .Active "knowledge" ]]
+        <ul>
+          <li>
+            <a
+              href="#operations"
+              x-text="t('ui.kb.nav_operations', 'Operations')"
+              >Operations</a
+            >
+          </li>
+          <li>
+            <a href="#graph" x-text="t('ui.kb.nav_graph', 'Graph')">Graph</a>
+          </li>
+          <li>
+            <a
+              href="#suggestions"
+              x-text="t('ui.kb.nav_suggestions', 'Suggestions')"
+              >Suggestions</a
+            >
+          </li>
+          <li>
+            <a href="#jobs" x-text="t('ui.kb.nav_jobs', 'Jobs')">Jobs</a>
+          </li>
+          <li>
+            <a href="#index" x-text="t('ui.kb.nav_index', 'Index')">Index</a>
+          </li>
+        </ul>
+        [[ end ]]
+      </li>
+      <li>
+        <a
+          href="/report"
+          class="[[ if eq .Active `report` ]]is-active[[ end ]]"
+        >
+          <span class="kbm-icon icon-chart-column" aria-hidden="true"></span>
+          <span x-text="t('ui.common.report', 'Report')">Report</span>
+        </a>
+        <ul>
+          <li>
+            <a
+              href="/report/todos"
+              class="[[ if eq .Active `todos` ]]is-active[[ end ]]"
+              x-text="t('ui.common.open_work', 'Open work')"
+              >Open work</a
+            >
+          </li>
+        </ul>
+      </li>
+    </ul>
+  </nav>
+  [[ if eq .Active "knowledge" ]]
+  <div class="kbm-aside-footer">
+    <button
+      type="button"
+      class="button is-danger is-light is-small is-fullwidth"
+      :disabled="stopping"
+      :title="t('ui.kb.stop_title', 'Gracefully stop this KBM-flow server')"
+      @click="stopServer()"
+    >
+      <span class="kbm-icon icon-power" aria-hidden="true"></span>
+      <span x-text="t('ui.kb.stop_server', 'Stop server')"></span>
+    </button>
+  </div>
+  [[ end ]]
+</aside>
+<div
+  class="kbm-aside-overlay"
+  :class="{ 'is-open': navOpen }"
+  @click="navOpen = false"
+></div>

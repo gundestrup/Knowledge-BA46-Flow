@@ -600,7 +600,7 @@ the server's `kb reindex` command manually.
 
 Starts an HTTP server on `http_addr` (default `127.0.0.1:8080`) with the
 summary landing page at `/`, knowledge review at `/knowledge`, and separate
-repository report at `/report`. Review/apply endpoints:
+repository report at `/report` (open work at `/report/todos`). Review/apply endpoints:
 `GET /api/documents`, `GET /api/suggestions[?status=]`,
 `GET /api/suggestions/{id}`, `POST /api/suggestions/{id}/decide`,
 `POST /api/apply`. Long-running operations run as background jobs persisted in

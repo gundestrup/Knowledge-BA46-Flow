@@ -1,0 +1,98 @@
+<nav class="kbm-navbar">
+  <button
+    type="button"
+    class="navbar-burger kbm-aside-burger"
+    :class="{ 'is-active': navOpen }"
+    :aria-label="t('ui.common.menu', 'Menu')"
+    :aria-expanded="navOpen"
+    @click="navOpen = !navOpen"
+    @keydown.escape.window="navOpen = false"
+  >
+    <span aria-hidden="true"></span>
+    <span aria-hidden="true"></span>
+    <span aria-hidden="true"></span>
+  </button>
+  <div class="kbm-navbar-end">
+    <button
+      type="button"
+      class="button is-light is-small"
+      data-theme-toggle
+      :aria-label="t('ui.common.theme_toggle', 'Toggle theme')"
+    >
+      <span
+        class="kbm-icon icon-monitor"
+        aria-hidden="true"
+        data-theme-icon
+      ></span>
+    </button>
+    <div
+      class="dropdown is-right"
+      :class="{ 'is-active': localeOpen }"
+      @click.outside="localeOpen = false"
+    >
+      <div class="dropdown-trigger">
+        <button
+          type="button"
+          class="button is-light is-small"
+          aria-haspopup="true"
+          :aria-expanded="localeOpen"
+          :aria-label="t('ui.common.language', 'Language')"
+          @click="localeOpen = !localeOpen"
+        >
+          <img
+            class="kbm-flag"
+            width="4"
+            height="3"
+            :src="localeFlag(displayLocale())"
+            alt=""
+          />
+          <span x-text="localeLabel(displayLocale())"></span>
+          <span
+            class="kbm-icon ml-1 icon-chevron-down"
+            aria-hidden="true"
+          ></span>
+        </button>
+      </div>
+      <div class="dropdown-menu" role="menu">
+        <div class="dropdown-content">
+          <button
+            type="button"
+            class="dropdown-item"
+            role="menuitem"
+            :class="{ 'is-active': locale === '' }"
+            @click="setLocale('')"
+          >
+            <img
+              class="kbm-flag"
+              width="4"
+              height="3"
+              :src="localeFlag(resolvedLocale)"
+              alt=""
+            />
+            <span x-text="t('ui.common.locale_auto', 'Automatic (browser)')"
+              >Automatic (browser)</span
+            >
+          </button>
+          <template x-for="l in locales" :key="l">
+            <button
+              type="button"
+              class="dropdown-item"
+              role="menuitem"
+              :class="{ 'is-active': locale === l }"
+              @click="setLocale(l)"
+            >
+              <img
+                class="kbm-flag"
+                width="4"
+                height="3"
+                :src="localeFlag(l)"
+                alt=""
+              />
+              <span x-text="localeLabel(l)"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+</nav>

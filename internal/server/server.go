@@ -34,15 +34,6 @@ import (
 	"knowledge-ba46-flow/internal/version"
 )
 
-//go:embed static/index.html
-var landingUI []byte
-
-//go:embed static/knowledge.html
-var knowledgeUI []byte
-
-//go:embed static/report.html
-var reportUI []byte
-
 //go:embed static/robots.txt
 var robotsTxt []byte
 
@@ -93,7 +84,7 @@ func Listen(ctx context.Context, c config.Config, db *database.DB) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-// NewMux builds the API, landing page, knowledge-review UI, and report UI.
+// NewMux builds the API, landing page, knowledge-review UI, and report UIs.
 // stop may be nil — the shutdown endpoint then reports unavailable; production
 // use goes through Listen, which wires it to graceful server shutdown.
 func NewMux(c config.Config, db *database.DB, stop chan<- struct{}) http.Handler {
@@ -122,17 +113,20 @@ func NewMux(c config.Config, db *database.DB, stop chan<- struct{}) http.Handler
 	mux.HandleFunc("GET /api/report/jobs/{id}", o.getReportJob)
 	mux.HandleFunc("POST /api/shutdown", o.shutdown(stop))
 	dev := devStaticFS()
-	mux.HandleFunc("GET /knowledge", servePage(dev, "knowledge.html", knowledgeUI))
-	mux.HandleFunc("GET /knowledge/{$}", servePage(dev, "knowledge.html", knowledgeUI))
-	mux.HandleFunc("GET /report", servePage(dev, "report.html", reportUI))
-	mux.HandleFunc("GET /report/{$}", servePage(dev, "report.html", reportUI))
+	for path, p := range map[string]page{
+		"/knowledge": knowledgePage, "/report": reportPage, "/report/todos": todosPage,
+	} {
+		handler := servePage(dev, p)
+		mux.HandleFunc("GET "+path, handler)
+		mux.HandleFunc("GET "+path+"/{$}", handler)
+	}
 	mux.Handle("GET /static/", staticCache(dev != nil, staticHandler(dev)))
 	mux.Handle("GET /robots.txt", staticCache(dev != nil, serveFile(dev, "robots.txt", robotsTxt, "text/plain; charset=utf-8")))
 	mux.Handle("GET /favicon.ico", staticCache(dev != nil, serveFile(dev, "favicon.ico", faviconICO, "image/vnd.microsoft.icon")))
 	mux.Handle("GET /site.webmanifest", staticCache(dev != nil, serveFile(dev, "site.webmanifest", siteWebmanifest, "application/manifest+json")))
 	mux.HandleFunc("GET /sitemap.xml", sitemapXML)
 	mux.HandleFunc("POST /api/client-log", clientLog)
-	mux.HandleFunc("GET /{$}", servePage(dev, "index.html", landingUI)) // {$} matches the root path only
+	mux.HandleFunc("GET /{$}", servePage(dev, landingPage)) // {$} matches the root path only
 	return securityHeaders(compressResponses(protectLocalRequests(c.HTTPAddr, requestLog(mux))))
 }
 
@@ -348,6 +342,16 @@ func staticCache(dev bool, next http.Handler) http.Handler {
 	})
 }
 
+// embeddedStatic is the embedded asset tree rooted at static/. fs.Sub only
+// fails on an invalid path, and this one is a constant.
+func embeddedStatic() fs.FS {
+	files, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		panic(err)
+	}
+	return files
+}
+
 // staticHandler serves locally embedded Bulma and Alpine assets — or the dev
 // directory when KBM_DEV_STATIC is set. Keeping them in the binary makes the
 // dashboard usable offline and avoids third-party requests from the user's
@@ -355,10 +359,7 @@ func staticCache(dev bool, next http.Handler) http.Handler {
 func staticHandler(devFS fs.FS) http.Handler {
 	files := devFS
 	if files == nil {
-		var err error
-		if files, err = fs.Sub(staticFiles, "static"); err != nil {
-			return http.NotFoundHandler()
-		}
+		files = embeddedStatic()
 	}
 	return http.StripPrefix("/static/", http.FileServer(http.FS(files)))
 }
@@ -553,12 +554,6 @@ func devStaticFS() fs.FS {
 	return os.DirFS(dir)
 }
 
-// servePage serves one of the UI pages: from devFS when KBM_DEV_STATIC is
-// set, else the embedded copy.
-func servePage(devFS fs.FS, name string, embedded []byte) http.HandlerFunc {
-	return serveFile(devFS, name, embedded, "text/html; charset=utf-8")
-}
-
 func serveFile(devFS fs.FS, name string, embedded []byte, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if devFS != nil {
@@ -572,14 +567,14 @@ func serveFile(devFS fs.FS, name string, embedded []byte, contentType string) ht
 	}
 }
 
-// sitemapXML lists the three page URLs under the request host — already
+// sitemapXML lists the page URLs under the request host — already
 // validated by protectLocalRequests — so the sitemap follows the configured
 // listen address.
 func sitemapXML(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
 	b.WriteString("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
-	for _, path := range []string{"/", "/knowledge", "/report"} {
+	for _, path := range []string{"/", "/knowledge", "/report", "/report/todos"} {
 		b.WriteString("  <url><loc>http://")
 		if err := xml.EscapeText(&b, []byte(r.Host)); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)

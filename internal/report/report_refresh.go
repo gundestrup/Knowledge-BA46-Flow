@@ -254,6 +254,7 @@ func (c *summaryCounts) accumulate(summary *Summary, repo *Repository) {
 	if repo.Dirty {
 		summary.Dirty++
 	}
+	summary.addTodos(repo.Todos)
 	summary.Problems += len(repo.Problems)
 	if slices.Contains(repo.Scanners, "sonar") {
 		summary.SonarProjects++

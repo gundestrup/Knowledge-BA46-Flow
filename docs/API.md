@@ -2,7 +2,8 @@
 
 `KBM-flow serve` starts an HTTP server with a landing page and two independent
 workspaces. Open `http://127.0.0.1:8080` for the summary cards, `/knowledge`
-for the analysis/review UI, and `/report` for the full repository report.
+for the analysis/review UI, `/report` for the full repository report, and
+`/report/todos` for open work in the registered repositories.
 The page and its Bulma/Alpine assets are embedded in the binary, so it works
 offline without browser requests to public CDNs.
 
@@ -453,6 +454,14 @@ optional, read-only reference to the Ruby report's saved output.
 Returns the latest SQLite-backed report snapshot as JSON. Before the first
 run, it returns an empty snapshot. If `report.registry_path` is not configured,
 `configured` is `false`.
+
+Each repository carries `todos`, the open work found in its files: `files`
+(todo files with `open`/`done` counts and either open `items` or `sections`),
+`markers` (`kind`, `path`, `line`, `text`), `marker_counts` per kind,
+`file_count`, `open`, `done`, and `truncated` when the lists were shortened.
+Counts are always complete. `todos` is absent for a repository that has not
+been scanned, for example in a snapshot stored by an older version. The page
+at `/report/todos` displays this data.
 
 ### `GET /api/report/history`
 

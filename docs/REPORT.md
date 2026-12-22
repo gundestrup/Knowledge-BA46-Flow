@@ -70,6 +70,34 @@ status belongs to the separate `kb-sync status` workflow and remains out of
 scope. KBM-flow does not create markers, update YAML, commit, or modify
 registered repositories.
 
+## Open work in the repositories
+
+`/report/todos` lists the work written down inside each registered repository.
+It is collected with the local checks of every report run, so **Scan
+repositories** on that page starts a local-only run. It covers files Git tracks
+and new files Git does not ignore.
+
+**Todo files** are Markdown files with `todo` as a dot-separated part of the
+name, in any case: `TODO.md`, `README.todo.md`, `plan.todo.api.md`. Checkboxes
+(`- [ ]`, `- [x]`) give the open and done counts. A file without checkboxes has
+no counts; its headings are listed instead, marked open or done only when the
+heading says so (`## Fixtures — OPEN`, `### Complete`).
+
+**Markers** are comments tagged TODO, FIXME, HACK, BUG/BUGS, NOTE or WARNING.
+A tag must start the comment and be written as `@todo`, `todo:`, `todo(name)`
+or `todo[ref]` in any case, or as a bare word in capitals. This keeps ordinary
+prose such as `// note that …` out. NOTE and WARNING inform the reader rather
+than describe work, so they are hidden until **Show NOTE and WARNING** is on
+and are not part of the open totals.
+
+Not scanned: symlinks, binary files, `*.min.*`, code files over 512 KB, todo
+files over 2 MB, and the directories `vendor`, `node_modules`, `third_party`,
+`dist`, `build`, `coverage`, `tmp`, `log` and `Pods`. Long lists are shortened
+per repository, but the counts stay complete.
+
+The scan uses no model, writes nothing to the repositories, and does not add to
+the findings count on `/report`.
+
 ## Fleet findings and policy
 
 The `/report` page renders two fleet sections — **Gem health** and **Node and

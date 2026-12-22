@@ -62,6 +62,19 @@ type Summary struct {
 	NPMCheckedPackages      int  `json:"npm_checked_packages"`
 	NPMOutdated             *int `json:"npm_outdated"`
 	NodeOutdated            *int `json:"node_outdated"`
+	TodoFiles               int  `json:"todo_files"`
+	TodoOpen                int  `json:"todo_open"`
+	TodoMarkers             int  `json:"todo_markers"`
+}
+
+// addTodos folds one repository's written-down open work into the summary.
+func (s *Summary) addTodos(todos *TodoInfo) {
+	if todos == nil {
+		return
+	}
+	s.TodoFiles += todos.FileCount
+	s.TodoOpen += todos.Open
+	s.TodoMarkers += todos.openMarkers()
 }
 
 type Repository struct {
@@ -104,6 +117,7 @@ type Repository struct {
 	NodeIssues      []string                     `json:"node_issues"`
 	NPMProjects     []NPMProject                 `json:"npm_projects"`
 	ProcfileOrphan  bool                         `json:"procfile_orphan"`
+	Todos           *TodoInfo                    `json:"todos,omitempty"`
 	Error           string                       `json:"error,omitempty"`
 	Problems        []string                     `json:"problems"`
 }
@@ -190,6 +204,7 @@ func collect(ctx context.Context, cfg config.ReportConfig, resolved map[string]s
 		if slices.Contains(repo.Scanners, "semgrep") {
 			snapshot.Summary.SemgrepProjects++
 		}
+		snapshot.Summary.addTodos(repo.Todos)
 		snapshot.Summary.NodeProjects += len(repo.NPMProjects)
 		for _, project := range repo.NPMProjects {
 			snapshot.Summary.NPMPackages += len(project.Packages)
@@ -292,6 +307,7 @@ func collectRepository(ctx context.Context, registryDir, name string, entry repo
 	applyGemPolicy(&repo, collectGemInventory(dir), policy, nil)
 	repo.NPMProjects, repo.NodeIssues = collectNPMProjects(dir, policy)
 	repo.ToolchainPins, repo.ToolchainIssues = toolchainIssues(dir, policy)
+	repo.Todos = collectTodos(ctx, dir)
 	repo.Problems = deriveProblems(repo, entry.URL, policy.Checks.TagReleaseExceptions[name], policy.Checks.MinCoverage)
 	return repo
 }

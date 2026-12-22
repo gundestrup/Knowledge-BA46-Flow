@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    [[ template "head.html" . ]]
+    <link rel="stylesheet" href="/static/base.css" />
+    <link rel="stylesheet" href="/static/report.css" />
+    <script src="/static/theme.js"></script>
+    <script defer src="/static/clientlog.js"></script>
+    <script defer src="/static/common.js"></script>
+    <script defer src="/static/report-runs.js"></script>
+    <script defer src="/static/todos.js"></script>
+    <script defer src="/static/vendor/alpine.min.js"></script>
+  </head>
+  <body x-data="openWorkDashboard">
+    [[ template "sidebar.html" . ]]
+    <div class="kbm-shell">
+      [[ template "navbar.html" . ]]
+      <section class="kbm-title-bar">
+        <ul>
+          <li>KBM-flow</li>
+          <li x-text="t('ui.kb.repo_report', 'Repository report')"></li>
+          <li x-text="t('ui.common.open_work', 'Open work')">Open work</li>
+        </ul>
+      </section>
+      <section class="kbm-hero-bar report-hero">
+        <div class="level">
+          <div class="level-left">
+            <div>
+              <h1
+                class="title is-3"
+                x-text="t('ui.common.open_work', 'Open work')"
+              >
+                Open work
+              </h1>
+              <p
+                class="subtitle is-6 mb-2"
+                x-text="t('ui.todos.subtitle', 'Todo files and tagged comments (TODO, FIXME, HACK, BUG) in the registered repositories.')"
+              ></p>
+              <p class="is-size-7 has-text-grey mt-2" role="status">
+                <span
+                  class="status-dot"
+                  :class="busy ? 'is-warning' : ''"
+                ></span>
+                <span x-text="statusText()">Loading…</span>
+              </p>
+            </div>
+          </div>
+          <div class="level-right">
+            <button
+              type="button"
+              class="button is-small is-primary"
+              :disabled="busy || !snapshot.configured"
+              @click="startReport({ localOnly: true })"
+            >
+              <span class="kbm-icon icon-refresh-cw" aria-hidden="true"></span>
+              <span x-text="t('ui.todos.scan', 'Scan repositories')"
+                >Scan repositories</span
+              >
+            </button>
+          </div>
+        </div>
+      </section>
+      <main class="kbm-main-section">
+        <div class="container dashboard">
+          <template x-if="error">
+            <article class="message is-danger" role="alert">
+              <div class="message-body" x-text="error"></div>
+            </article>
+          </template>
+          <template x-if="notice">
+            <div
+              class="notification is-light"
+              role="status"
+              x-text="notice"
+            ></div>
+          </template>
+          <template x-if="snapshotLoaded && !snapshot.configured">
+            <article class="message is-warning">
+              <div class="message-body">
+                <span x-text="t('ui.report.config_hint_1', 'Configure')"></span>
+                <code>report.registry_path</code>
+                <span
+                  x-text="t('ui.report.config_hint_2', 'in the config file to enable this dashboard. The report reads the YAML registry and optional policy file in place.')"
+                ></span>
+              </div>
+            </article>
+          </template>
+          <template
+            x-if="snapshotLoaded && snapshot.configured && !scanned && !busy"
+          >
+            <div
+              class="notification is-light"
+              x-text="t('ui.todos.not_scanned', 'The repositories have not been scanned for open work yet. Choose Scan repositories.')"
+            ></div>
+          </template>
+
+          <div class="columns is-variable is-4 mb-2">
+            <template x-for="tile in tiles" :key="tile.icon">
+              <div class="column">
+                <div class="card kbm-tile">
+                  <div class="card-content">
+                    <div class="kbm-tile-row">
+                      <span class="icon is-large kbm-icon-badge">
+                        <span
+                          class="kbm-icon"
+                          :class="tile.icon"
+                          aria-hidden="true"
+                        ></span>
+                      </span>
+                      <div>
+                        <p class="stat-label" x-text="tile.label"></p>
+                        <p class="stat-number" x-text="tile.value"></p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <section class="card mb-5 report-table-card" x-show="scanned" x-cloak>
+            <header class="card-header">
+              <div
+                class="card-header-title"
+                x-text="t('ui.common.repositories', 'Repositories')"
+              ></div>
+            </header>
+            <div class="card-content">
+              <div class="report-controls mb-4">
+                <input
+                  class="input report-filter"
+                  type="search"
+                  :aria-label="t('ui.todos.search', 'Search repositories, files and items')"
+                  :placeholder="t('ui.todos.search', 'Search repositories, files and items')"
+                  x-model="filter"
+                />
+                <label class="checkbox">
+                  <input type="checkbox" x-model="showInfo" />
+                  <span
+                    x-text="t('ui.todos.show_info', 'Show NOTE and WARNING')"
+                    >Show NOTE and WARNING</span
+                  >
+                </label>
+                <label class="checkbox">
+                  <input type="checkbox" x-model="showEmpty" />
+                  <span
+                    x-text="t('ui.todos.show_empty', 'Show repositories without open work')"
+                    >Show repositories without open work</span
+                  >
+                </label>
+              </div>
+              <div class="table-container">
+                <table class="table is-fullwidth report-table">
+                  <thead>
+                    <tr>
+                      <th
+                        scope="col"
+                        x-text="t('ui.report.col_repo', 'Repository')"
+                      ></th>
+                      <th
+                        scope="col"
+                        x-text="t('ui.todos.stat_open', 'Open items')"
+                      ></th>
+                      <th
+                        scope="col"
+                        x-text="t('ui.todos.col_done', 'Done')"
+                      ></th>
+                      <th
+                        scope="col"
+                        x-text="t('ui.todos.stat_files', 'Todo files')"
+                      ></th>
+                      <th
+                        scope="col"
+                        x-text="t('ui.todos.col_markers', 'Markers')"
+                      ></th>
+                    </tr>
+                  </thead>
+                  <template x-for="row in rows" :key="row.name">
+                    <tbody>
+                      <tr class="todo-repo-row">
+                        <td>
+                          <p><strong x-text="row.name"></strong></p>
+                          <p
+                            class="report-error"
+                            x-show="row.error"
+                            x-text="row.error"
+                          ></p>
+                          <button
+                            type="button"
+                            class="button is-small is-light mt-2"
+                            :aria-expanded="expanded === row.name"
+                            @click="toggleExpand(row.name)"
+                          >
+                            <span
+                              class="kbm-icon"
+                              :class="expanded === row.name ? 'icon-chevron-up' : 'icon-chevron-down'"
+                              aria-hidden="true"
+                            ></span>
+                            <span
+                              x-text="expanded === row.name ? t('ui.report.collapse', 'Collapse') : t('ui.report.expand', 'Expand')"
+                              >Expand</span
+                            >
+                          </button>
+                        </td>
+                        <td x-text="row.open"></td>
+                        <td x-text="row.done"></td>
+                        <td x-text="row.fileCount"></td>
+                        <td>
+                          <div class="tags">
+                            <template
+                              x-for="chip in row.chips"
+                              :key="chip.kind"
+                            >
+                              <span
+                                class="tag"
+                                :class="chip.color"
+                                x-text="chip.text"
+                              ></span>
+                            </template>
+                          </div>
+                        </td>
+                      </tr>
+                      <template x-if="expanded === row.name">
+                        <tr class="report-expanded-row">
+                          <td colspan="5">
+                            <template
+                              x-for="file in row.files"
+                              :key="file.path"
+                            >
+                              <div class="mb-4">
+                                <p>
+                                  <strong
+                                    class="is-mono"
+                                    x-text="file.path"
+                                  ></strong>
+                                  <span
+                                    class="report-path"
+                                    x-text="file.summary"
+                                  ></span>
+                                </p>
+                                <ul class="todo-entries">
+                                  <template
+                                    x-for="entry in file.entries"
+                                    :key="entry.line"
+                                  >
+                                    <li>
+                                      <span
+                                        class="report-path is-mono"
+                                        x-text="entry.line"
+                                      ></span>
+                                      <span x-text="entry.text"></span>
+                                      <span
+                                        class="tag is-light"
+                                        :class="entry.color"
+                                        x-show="entry.state"
+                                        x-text="entry.state"
+                                      ></span>
+                                      <span
+                                        class="report-path"
+                                        x-show="entry.section"
+                                        x-text="entry.section"
+                                      ></span>
+                                    </li>
+                                  </template>
+                                </ul>
+                              </div>
+                            </template>
+                            <ul class="todo-entries">
+                              <template
+                                x-for="marker in row.markers"
+                                :key="marker.where"
+                              >
+                                <li>
+                                  <span
+                                    class="tag"
+                                    :class="marker.color"
+                                    x-text="marker.kind"
+                                  ></span>
+                                  <span x-text="marker.text"></span>
+                                  <span
+                                    class="report-path is-mono"
+                                    x-text="marker.where"
+                                  ></span>
+                                </li>
+                              </template>
+                            </ul>
+                            <p
+                              class="report-path"
+                              x-show="row.truncated"
+                              x-text="t('ui.todos.truncated', 'The list is shortened; the counts are complete.')"
+                            ></p>
+                          </td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </template>
+                  <tbody x-show="rows.length === 0">
+                    <tr>
+                      <td
+                        colspan="5"
+                        class="has-text-centered has-text-grey"
+                        x-text="t('ui.todos.no_match', 'No open work matches.')"
+                      ></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    [[ template "dialog.html" . ]]
+  </body>
+</html>

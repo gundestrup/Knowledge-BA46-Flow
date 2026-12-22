@@ -7,15 +7,12 @@ import { readdirSync, readFileSync } from "node:fs";
 
 const catalogPath = "internal/i18n/locales/active.en.yaml";
 const localeDir = "internal/i18n/locales";
-const uiFiles = [
-  "internal/server/static/knowledge.html",
-  "internal/server/static/common.js",
-  "internal/server/static/dashboard.js",
-  "internal/server/static/index.html",
-  "internal/server/static/landing.js",
-  "internal/server/static/report.html",
-  "internal/server/static/report.js",
-];
+const staticDir = "internal/server/static";
+const uiFiles = [staticDir, `${staticDir}/partials`].flatMap((dir) =>
+  readdirSync(dir)
+    .filter((name) => /\.(html|js)$/.test(name))
+    .map((name) => `${dir}/${name}`),
+);
 const cliFile = "cmd/KBM-flow/main.go";
 
 // Top-level keys of a flat catalog (nested one:/other: plural maps count
