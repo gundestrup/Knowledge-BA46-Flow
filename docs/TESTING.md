@@ -211,8 +211,9 @@ KBM_E2E_CHROME=/path/to/chrome npm run e2e   # custom browser binary
 
 The suite builds the binary, creates a throwaway fixture (four Markdown
 documents, a seeded `state.db` via `scripts/e2e/seed`, two `git init` fixture
-repositories for the report page, and a config with a dead Ollama URL), starts
-`serve` on a free loopback port, and exercises all three pages in one tab:
+repositories for the report page, and a config with dead Ollama and MCP
+addresses), starts
+`serve` on a free loopback port, and exercises all four pages in one tab:
 
 - **Landing**: dashboard data renders, "Refresh overview" re-fetches
   `/api/dashboard`, and the knowledge portal card navigates to `/knowledge`.
@@ -234,7 +235,24 @@ repositories for the report page, and a config with a dead Ollama URL), starts
   appear; a column-header click re-sorts the table; the name filter narrows
   rows; per-repo "Refresh this repo" posts `repo=`, "Local checks only" posts
   `no_remote=1`, and "Force remote refresh" posts `force=1`; expanding a row
-  renders `repoDetails(repo, snapshot)` content.
+  renders `repoDetails(repo, snapshot)` content; Next/Previous page the table.
+- **Open work**: the link from the report opens the repository expanded; open
+  items, markers and line numbers are listed; the NOTE/WARNING and
+  "without open work" toggles, Collapse/Expand and "Scan repositories" work.
+- **Consent**: a local fake Ollama (`scripts/e2e/lib/fake-ollama.mjs`) offers a
+  cloud model and counts requests that carry document content. Without consent
+  nothing starts and nothing is sent; with "Allow cloud/remote" only the chosen
+  model receives content; "Estimate work" sends none.
+- **Review safety**: Cancel, the close button, the backdrop and Escape reject
+  nothing; a typed reject reason is sent; an accepted suggestion can be
+  withdrawn; retiring obsolete suggestions asks first and leaves the note
+  unchanged.
+- **Shell**: the language menu (including `/api/i18n` and persistence across
+  pages) and the mobile menu.
+- **Every control**: `scripts/e2e/lib/controls.mjs` compares the `@click`,
+  `@change`, `@input`, `@keydown` and `x-model` attributes in the page sources
+  with the ones the run really used, and fails on any that were not. A new
+  control therefore needs a step in `run.mjs` or `lib/scenarios.mjs`.
 - **Shutdown**: "Stop server" posts `/api/shutdown` and the server process is
   asserted to exit (the suite waits for running jobs first — the endpoint
   returns 409 while an op holds the server lock).
@@ -242,7 +260,7 @@ repositories for the report page, and a config with a dead Ollama URL), starts
   exceptions, `console.error`, and `Log` errors from the application origin
   fail the run (browser-extension noise is filtered out).
 - The first load of each page asserts one data request (Alpine calls `init()`
-  itself). Collapsed report details are not mounted, and the two workspaces
+  itself). Collapsed report details are not mounted, and the pages
   must not overflow a 390px viewport at the page level. After a report run,
   the full snapshot is fetched once; component tests also pin job-only polls.
   Chrome decodes the AVIF sidebar logo on all pages and checks its PNG fallback.
@@ -250,8 +268,8 @@ repositories for the report page, and a config with a dead Ollama URL), starts
 The suite exits `0` with a `SKIP` notice when no Chrome/Chromium is found, so
 it stays runnable on headless machines; set `KBM_E2E_CHROME` (or
 `CHROME_PATH`) to a browser binary. It never contacts Ollama or external
-services and deletes its temporary fixture on exit. `window.confirm` is
-stubbed via CDP for the apply confirmation — the only dialog in the app.
+services and deletes its temporary fixture on exit. Confirmations use the app's
+own dialog, which the suite operates like a user.
 
 ## Frontend and Web Vitals quality
 

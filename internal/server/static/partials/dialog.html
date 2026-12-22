@@ -24,7 +24,7 @@
     </header>
     <section class="modal-card-body">
       <p x-text="dialogMessage()"></p>
-      <div class="field mt-3" x-show="dialogIsPrompt()">
+      <div class="field mt-3" :class="{ 'is-hidden': !dialogIsPrompt() }">
         <div class="control">
           <input
             class="input"
@@ -32,7 +32,7 @@
             x-model="dialogInput"
             x-ref="dialogInputEl"
             :aria-label="dialogMessage()"
-            @keydown.enter="resolveDialog(true)"
+            @keydown.enter.prevent="resolveDialog(true)"
           />
         </div>
       </div>

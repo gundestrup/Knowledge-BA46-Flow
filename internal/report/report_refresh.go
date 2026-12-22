@@ -15,6 +15,7 @@ import (
 
 func refreshRemoteData(
 	ctx context.Context,
+	client *remoteHTTP,
 	cfg config.ReportConfig,
 	registry map[string]repositoryEntry,
 	snapshot *Snapshot,
@@ -30,7 +31,6 @@ func refreshRemoteData(
 		return fmt.Errorf("resolve report registry: %w", err)
 	}
 	registryDir := filepath.Dir(registryPath)
-	client := newRemoteHTTP()
 	token := githubToken(ctx)
 
 	var group errgroup.Group

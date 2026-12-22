@@ -2,10 +2,14 @@ package report
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"time"
@@ -482,8 +486,92 @@ func TestRefreshSemgrepDataWithoutTokenMarksStale(t *testing.T) {
 
 func TestRefreshRemoteDataEmptySnapshot(t *testing.T) {
 	snapshot := &Snapshot{}
-	if err := refreshRemoteData(t.Context(), config.ReportConfig{}, nil, snapshot, nil, RunOptions{}, nil); err != nil {
+	if err := refreshRemoteData(t.Context(), newRemoteHTTP(), config.ReportConfig{}, nil, snapshot, nil, RunOptions{}, nil); err != nil {
 		t.Fatalf("empty snapshot should be a no-op: %v", err)
+	}
+}
+
+// A full refresh collects every repository through the shared client, keeps the
+// last known values when a service fails, and reports progress per repository.
+func TestRefreshRemoteDataCollectsEachRepository(t *testing.T) {
+	t.Setenv("GH_TOKEN", "test-gh-token")
+	t.Setenv("SEMGREP_APP_TOKEN", "test-semgrep-token")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/example/fresh":
+			fmt.Fprint(w, `{"default_branch":"main"}`)
+		case "/repos/example/fresh/pulls":
+			fmt.Fprint(w, `[{"number":7,"title":"Update","html_url":"https://github.com/example/fresh/pull/7"}]`)
+		case "/repository/github/example/fresh/badge":
+			fmt.Fprint(w, `<svg><text x="1">A</text></svg>`)
+		case "/api/v1/deployments":
+			fmt.Fprint(w, `{"deployments":[{"slug":"workspace"}]}`)
+		case "/api/v1/deployments/workspace/projects":
+			fmt.Fprint(w, `{"projects":[{"name":"fresh-project","url":"https://github.com/example/fresh"}]}`)
+		case "/api/v1/deployments/workspace/findings":
+			fmt.Fprint(w, `{"findings":[{"severity":"high","repository":{"name":"fresh-project"}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := &remoteHTTP{
+		client:     resty.NewWithClient(server.Client()),
+		githubBase: server.URL, codeFactorBase: server.URL, codecovBase: server.URL,
+		sonarCloudBase: server.URL, localSonarBase: server.URL, semgrepBase: server.URL + "/api/v1",
+	}
+	registry := map[string]repositoryEntry{
+		"fresh": {Path: "fresh", URL: "https://github.com/example/fresh.git"},
+		"down":  {Path: "down", URL: "https://github.com/example/down.git"},
+	}
+	openPRs := 4
+	old := map[string]*Repository{"down": {
+		Name: "down", GitHub: &GitHubInfo{OpenPRs: &openPRs}, CodeFactor: stringPointer("B"),
+	}}
+	snapshot := &Snapshot{Repos: []Repository{{Name: "fresh", SemgrepLicense: "cloud-ci"}, {Name: "down"}}}
+	var mu sync.Mutex
+	var progress []string
+	pp := newPhaseProgress(func(detail string) {
+		mu.Lock()
+		defer mu.Unlock()
+		progress = append(progress, detail)
+	}, 3)
+	cfg := config.ReportConfig{RegistryPath: filepath.Join(t.TempDir(), "repos.yml")}
+
+	if err := refreshRemoteData(t.Context(), client, cfg, registry, snapshot, old, RunOptions{}, pp); err != nil {
+		t.Fatal(err)
+	}
+
+	fresh, down := snapshot.Repos[0], snapshot.Repos[1]
+	if fresh.GitHub == nil || fresh.GitHub.OpenPRs == nil || *fresh.GitHub.OpenPRs != 1 ||
+		fresh.CodeFactor == nil || *fresh.CodeFactor != "A" || fresh.CodeFactorStale {
+		t.Fatalf("fresh repository was not collected: %+v", fresh)
+	}
+	if got := fresh.SemgrepFindings; got == nil || got.Open == nil || *got.Open != 1 || got.Stale {
+		t.Fatalf("Semgrep findings=%+v", got)
+	}
+	if down.GitHub == nil || down.GitHub.OpenPRs == nil || *down.GitHub.OpenPRs != 4 ||
+		!slices.Contains(down.GitHub.StaleFields, "open_prs") ||
+		down.CodeFactor == nil || *down.CodeFactor != "B" || !down.CodeFactorStale {
+		t.Fatalf("failed repository should keep its last values as stale: %+v", down)
+	}
+	joined := strings.Join(progress, "\n")
+	for _, want := range []string{": fresh", ": down", "3/3: semgrep refresh"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("progress lacks %q:\n%s", want, joined)
+		}
+	}
+}
+
+func TestRefreshRemoteDataStopsWhenCancelled(t *testing.T) {
+	t.Setenv("GH_TOKEN", "test-gh-token")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	snapshot := &Snapshot{Repos: []Repository{{Name: "a", CodeFactor: stringPointer("A")}}}
+	cfg := config.ReportConfig{RegistryPath: filepath.Join(t.TempDir(), "repos.yml")}
+	err := refreshRemoteData(ctx, newRemoteHTTP(), cfg, nil, snapshot, nil, RunOptions{}, nil)
+	if !errors.Is(err, context.Canceled) || snapshot.Repos[0].CodeFactor == nil {
+		t.Fatalf("err=%v repo=%+v", err, snapshot.Repos[0])
 	}
 }
 

@@ -35,6 +35,15 @@ tag is prepared.
 - `KBM_DEV_STATIC` must point at a directory that also holds the `partials/`
   the pages use; pages are rendered from it on each request.
 
+### Fixed
+
+- The reject dialog now always puts the cursor in its text field. It often
+  did not, because the field was still hidden when the page focused it.
+- Pressing Enter after typing a reject reason no longer opens the dialog a
+  second time.
+- The proposal diff tests run in `npm run check`; they were never connected.
+  The check now runs every `scripts/test-*.mjs` file.
+
 ## [0.8.1] - 2026-12-21
 
 ### Changed

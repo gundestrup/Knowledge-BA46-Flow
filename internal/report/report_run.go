@@ -237,7 +237,7 @@ func refreshRemoteSnapshot(
 	if !options.Remote {
 		return nil
 	}
-	if err := refreshRemoteData(ctx, cfg, registry, snapshot, oldRepos, options, pp); err != nil {
+	if err := refreshRemoteData(ctx, newRemoteHTTP(), cfg, registry, snapshot, oldRepos, options, pp); err != nil {
 		return err
 	}
 	pp.note("gem/npm latest channels")

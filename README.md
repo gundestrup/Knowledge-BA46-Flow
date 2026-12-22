@@ -313,7 +313,7 @@ local Node release used for frontend maintenance.
 `docs/TESTING.md`). This browser-dependent scan is not a CI score gate.
 
 For UI work, `KBM_DEV_STATIC=internal/server/static ./KBM-flow serve` reads the
-three pages and `/static/` assets from disk on every request — save the file
+pages and `/static/` assets from disk on every request — save the file
 and refresh the browser, no rebuild (details in `docs/TESTING.md`).
 
 ## Choosing a model

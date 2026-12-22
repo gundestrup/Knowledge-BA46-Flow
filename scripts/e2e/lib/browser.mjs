@@ -254,7 +254,12 @@ export class Page {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
-    throw new Error(`clicking "${label}" never produced ${method} ${path}`);
+    const shown = await this.eval(
+      `document.querySelector('[role="alert"]')?.textContent.trim() || ""`,
+    );
+    throw new Error(
+      `clicking "${label}" never produced ${method} ${path} — page error: ${shown || "none"}; requests: ${this.requestSummary()}`,
+    );
   }
 
   async selectValue(selector, value) {
@@ -295,7 +300,9 @@ export class Page {
 
   requestSummary() {
     return this.requests
-      .map((entry) => `${entry.method} ${entry.url}`)
+      .map(
+        (entry) => `${entry.method} ${entry.url} ${entry.status ?? "pending"}`,
+      )
       .join(", ");
   }
 }

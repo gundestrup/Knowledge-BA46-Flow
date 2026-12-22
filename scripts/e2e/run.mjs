@@ -21,6 +21,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChrome, launchBrowser, waitHTTP } from "./lib/browser.mjs";
+import { recordControls, unusedControls } from "./lib/controls.mjs";
+import { CLOUD_MODEL } from "./lib/fake-ollama.mjs";
+import * as scenarios from "./lib/scenarios.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const APPLY_MARKER = "Seeded e2e paragraph — apply marker.";
@@ -64,13 +67,19 @@ Alpha body text for the e2e shelf.
 `,
   "beta.md": `---
 title: Beta fixture
-tags: [e2e]
 status: active
 ---
 
 # Beta fixture
 
 Beta body text for the e2e shelf.
+
+This note is longer than the stub limit of five body lines and has no tags,
+so the analysis and enrichment passes really send it to the model.
+
+- one
+- two
+- three
 `,
   "gamma.md": `---
 title: Gamma fixture
@@ -161,6 +170,8 @@ async function main() {
   let server;
   const httpPort = await freePort();
   const cdpPort = await freePort();
+  // Nothing listens here until the consent scenario starts its fake Ollama.
+  const ollamaPort = await freePort();
   const baseURL = `http://127.0.0.1:${httpPort}`;
 
   try {
@@ -176,8 +187,15 @@ async function main() {
           write_scope: "all",
           database_path: dbPath,
           prompt_directory: join(root, "prompts"),
-          ollama_url: "http://127.0.0.1:1",
+          ollama_url: `http://127.0.0.1:${ollamaPort}`,
           ollama_model: "e2e-unused",
+          ollama_model_external: CLOUD_MODEL,
+          // These would otherwise default to the external model.
+          ollama_task_models: {
+            expand: ["e2e-unused"],
+            freshness: ["e2e-unused"],
+          },
+          mcp_url: "http://127.0.0.1:1/mcp",
           http_addr: `127.0.0.1:${httpPort}`,
           report: {
             registry_path: registryPath,
@@ -197,7 +215,15 @@ async function main() {
     });
     if (build.status !== 0) throw new Error(`go build failed: ${build.stderr}`);
 
+    // Both features refuse to start without a key. The MCP address is dead and
+    // web verification is only ever estimated, so neither value is sent.
+    const env = {
+      ...process.env,
+      MCP_AUTH_TOKEN: "e2e-placeholder",
+      OLLAMA_API_KEY: "e2e-placeholder",
+    };
     const scan = spawnSync(binary, ["scan", "--config", configPath], {
+      env,
       encoding: "utf8",
     });
     if (scan.status !== 0)
@@ -219,6 +245,7 @@ async function main() {
     const serverLog = join(tmp, "server.log");
     server = spawn(binary, ["serve", "--config", configPath], {
       stdio: ["ignore", "pipe", "pipe"],
+      env,
     });
     let serverOutput = "";
     server.stdout.on("data", (chunk) => (serverOutput += chunk));
@@ -233,6 +260,21 @@ async function main() {
 
     browser = await launchBrowser(cdpPort);
     const page = await browser.newPage();
+    const usedControls = await recordControls(page);
+    // Headless tabs have no window focus; keyboard scenarios need it.
+    await page.client.send("Emulation.setFocusEmulationEnabled", {
+      enabled: true,
+    });
+    const open = async (path) => {
+      await page.client.send("Page.navigate", { url: `${baseURL}${path}` });
+      await page.waitFor(
+        `location.pathname === ${JSON.stringify(path)} &&
+          document.readyState === "complete" && Boolean(window.Alpine)`,
+        10000,
+        `${path} loaded`,
+      );
+    };
+    const suite = { page, check, repoDir, ollamaPort, open };
     // Observer-only metrics must be installed before navigation to catch CLS.
     await page.client.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `window.__kbmVitals = { cls: 0, lcpMs: null };
@@ -445,6 +487,9 @@ async function main() {
       5000,
     );
 
+    await scenarios.typeFilter(suite);
+    await scenarios.dialogs(suite);
+
     // Proposal inspection — the regression this suite was built for:
     // x-text must update when proposals[id] populates.
     const proposalCard = `(() => {
@@ -493,6 +538,7 @@ async function main() {
       buttonLabel === "Hide proposed content",
       buttonLabel,
     );
+    await scenarios.proposalViews(suite);
     await page.eval(
       `(() => {
         const card = [...document.querySelectorAll(".suggestion-card")][${cardIndex}];
@@ -517,20 +563,7 @@ async function main() {
       })()`,
     );
     check("enrich move card present", rejectIndex >= 0);
-    // decide("rejected") opens the shared dialog modal for an optional note;
-    // confirming with the input empty matches the old window.prompt("") path.
-    page.requests = [];
-    await page.eval(
-      `[...document.querySelectorAll(".suggestion-card")][${rejectIndex}].querySelector("button.is-danger").click()`,
-    );
-    await page.waitFor(
-      `document.querySelector(".modal.is-active [data-dialog-confirm]")`,
-      5000,
-      "reject dialog modal opens",
-    );
-    await page.eval(
-      `document.querySelector(".modal.is-active [data-dialog-confirm]").click()`,
-    );
+    await scenarios.rejectWithNote(suite, rejectIndex, "e2e reject reason");
     await page.waitFor(
       `document.querySelectorAll(".suggestion-card").length === 2`,
       5000,
@@ -541,62 +574,37 @@ async function main() {
       page.requestsMatching("/decide").length > 0,
     );
 
-    // Accept the analysis 'expand' card.
-    const acceptIndex = await page.eval(
-      `(() => {
-        const cards = [...document.querySelectorAll(".suggestion-card")];
-        return cards.findIndex((c) => c.textContent.includes("accepted then applied"));
-      })()`,
-    );
-    check("expand card still present", acceptIndex >= 0);
-    page.requests = [];
-    await page.eval(
-      `[...document.querySelectorAll(".suggestion-card")][${acceptIndex}].querySelector("button.is-success").click()`,
-    );
+    // Accept the analysis 'expand' card, take it back, and accept it again.
+    const acceptExpand = async () => {
+      const index = await page.eval(
+        `[...document.querySelectorAll(".suggestion-card")].findIndex(
+          (c) => c.textContent.includes("accepted then applied"))`,
+      );
+      check("expand card is pending", index >= 0);
+      page.requests = [];
+      await page.eval(
+        `[...document.querySelectorAll(".suggestion-card")][${index}].querySelector("button.is-success").click()`,
+      );
+      await page.waitFor(
+        `document.querySelectorAll(".suggestion-card").length === 1`,
+        5000,
+        "accepted card leaves pending list",
+      );
+    };
+    await acceptExpand();
+    await scenarios.withdraw(suite);
     await page.waitFor(
-      `document.querySelectorAll(".suggestion-card").length === 1`,
+      `document.querySelectorAll(".suggestion-card").length === 2`,
       5000,
-      "accepted card leaves pending list",
+      "withdrawn card is pending again",
     );
+    await acceptExpand();
     check(
       "accept fires decide API",
       page.requestsMatching("/decide").length > 0,
     );
 
-    // In-context option help: one fragment open at a time, with real
-    // content from usage.md — guards the slug wiring, not just the JS.
-    await page.eval(`document.querySelector(".kbm-help-btn").click()`);
-    await page.waitFor(
-      `[...document.querySelectorAll(".kbm-help-card")].some(
-        (c) => c.offsetParent !== null && c.textContent.trim().length > 10)`,
-      5000,
-      "help card opens with content",
-    );
-    check(
-      "one help card visible",
-      (await page.eval(
-        `[...document.querySelectorAll(".kbm-help-card")].filter(
-          (c) => c.offsetParent !== null).length`,
-      )) === 1,
-    );
-    await page.eval(
-      `[...document.querySelectorAll(".kbm-help-btn")][1].click()`,
-    );
-    await page.waitFor(
-      `[...document.querySelectorAll(".kbm-help-card")].filter(
-        (c) => c.offsetParent !== null).length === 1`,
-      5000,
-      "second help opens, first closes",
-    );
-    await page.eval(
-      `[...document.querySelectorAll(".kbm-help-btn")][1].click()`,
-    );
-    await page.waitFor(
-      `[...document.querySelectorAll(".kbm-help-card")].filter(
-        (c) => c.offsetParent !== null).length === 0`,
-      5000,
-      "help toggles closed",
-    );
+    await scenarios.helpButtons(suite);
     // applyLabel() reads this.acceptedCount at component scope — the button
     // must re-render to "Apply accepted (1)".
     await page.waitFor(
@@ -712,6 +720,10 @@ async function main() {
       "file on disk contains applied marker",
       fileContent.includes(APPLY_MARKER),
     );
+
+    await scenarios.reconcile(suite);
+    await scenarios.documentPages(suite);
+    await scenarios.reindexStatus(suite);
 
     // Model select rendered options through modelUnavailable(m, discovered).
     const modelOptions = await page.eval(
@@ -841,8 +853,8 @@ async function main() {
       page.requestBody("/api/ops"),
     );
 
-    // "Run task" with task=expand — no stubs in the fixture, so the job
-    // completes without calling Ollama.
+    // "Run task" with task=expand — the fixture's stubs have no template, so
+    // the job completes without calling Ollama.
     await page.selectValue(`select[x-model="task"]`, "expand");
     page.requests = [];
     await page.clickUntilRequest("Run task", "POST", "/api/ops", {
@@ -899,7 +911,7 @@ async function main() {
       "analyze job row reports failures against dead Ollama",
       await page.eval(
         `[...document.querySelectorAll(".job-row")].some(
-          (r) => r.textContent.includes("analyze") && r.textContent.includes("failed"))`,
+          (r) => r.textContent.includes("analyze") && /failed [1-9]|failures [1-9]/.test(r.textContent))`,
       ),
     );
 
@@ -928,6 +940,8 @@ async function main() {
         page.requestBody("/api/ops").includes('"op":"run"'),
       page.requestBody("/api/ops"),
     );
+
+    await scenarios.modelConsent(suite);
 
     // ---------------------------------------------------------------
     console.log("\nReport page");
@@ -1137,6 +1151,8 @@ async function main() {
       "signal reset restores rows",
     );
 
+    await scenarios.reportPages(suite);
+
     // Per-row refresh → POST /api/report/run?repo=<name>. Wait for !busy
     // first: the button is disabled while a report job runs.
     await page.waitFor(
@@ -1261,6 +1277,7 @@ async function main() {
         !openDetail.includes("e2e info marker"),
       openDetail,
     );
+    await scenarios.expandTodos(suite);
     await page.eval(
       `document.querySelector('input[x-model="showInfo"]').click()`,
     );
@@ -1340,6 +1357,7 @@ async function main() {
       10000,
       "open work loaded at narrow viewport",
     );
+    await scenarios.mobileMenu(suite);
     const todosWidth = await page.eval(widthInfo);
     check(
       "open work has no page-level horizontal overflow",
@@ -1365,6 +1383,7 @@ async function main() {
       10000,
       "report restored after mobile check",
     );
+    await scenarios.language(suite);
 
     // ---------------------------------------------------------------
     console.log("\nConsole-error budget");
@@ -1434,6 +1453,15 @@ async function main() {
       "stop server fires POST /api/shutdown",
       page.requestMade("POST", "/api/shutdown"),
       page.requestSummary(),
+    );
+    const unused = await unusedControls(
+      join(root, "internal/server/static"),
+      usedControls,
+    );
+    check(
+      "every control in the page sources was used by this suite",
+      unused.length === 0,
+      `\n    ${unused.join("\n    ")}`,
     );
     // Graceful shutdown waits on the page's keep-alive poll connections —
     // close the tab so the server can drain and exit, like a real close.
