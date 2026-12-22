@@ -9,6 +9,8 @@ tag is prepared.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
 ### Added
 
 - Open-work page at `/report/todos`: an overview per registered repository of
@@ -41,8 +43,23 @@ tag is prepared.
   did not, because the field was still hidden when the page focused it.
 - Pressing Enter after typing a reject reason no longer opens the dialog a
   second time.
-- The proposal diff tests run in `npm run check`; they were never connected.
-  The check now runs every `scripts/test-*.mjs` file.
+
+### Removed
+
+- The unused 2.2 MB `favicon.svg` in the embedded web assets, a compiled e2e
+  helper binary in the repository, and functions nothing called.
+
+### Tests
+
+- The browser e2e suite uses every control on the pages and fails when a page
+  has one it never used. New scenarios cover remote-model consent against a
+  local fake Ollama, leaving dialogs without acting, withdrawing and retiring
+  suggestions, paging, the language menu and the mobile menu.
+- The e2e check that a dead Ollama makes analysis fail now requires a failed
+  document; it previously matched "failed 0".
+- `npm run check` runs every `scripts/test-*.mjs` file, including the proposal
+  diff tests, which were never connected.
+- Development tools: Biome 2.6.11 and Prettier 3.10.3.
 
 ## [0.8.1] - 2026-12-21
 

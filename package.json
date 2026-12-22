@@ -1,6 +1,6 @@
 {
   "name": "knowledge-ba46-flow-frontend",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "A small Go MVP for maintaining a markdown-based knowledge repository. The command-line tool is called KBM-flow.",
   "author": "Svend Gundestrup",
   "license": "AGPL-3.0-or-later",
@@ -28,11 +28,11 @@
   },
   "devDependencies": {
     "@alpinejs/csp": "3.17.6",
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@creativebulma/bulma-tooltip": "1.2.0",
     "bulma": "1.0.4",
     "chart.js": "4.6.3",
     "flag-icons": "7.8.0",
-    "prettier": "3.10.2"
+    "prettier": "3.10.3"
   }
 }
