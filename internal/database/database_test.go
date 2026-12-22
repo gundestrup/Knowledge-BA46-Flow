@@ -377,7 +377,7 @@ VALUES(7,'scan','done','previous job','','2026-10-01T12:00:00Z','2026-10-01T12:0
 	}
 }
 
-func TestCandidatePathsSaveErrorAndMarkMissing(t *testing.T) {
+func TestSaveErrorAndMarkMissing(t *testing.T) {
 	ctx := context.Background()
 	db := mustOpen(t)
 	for _, doc := range []Document{
@@ -387,11 +387,6 @@ func TestCandidatePathsSaveErrorAndMarkMissing(t *testing.T) {
 		if _, err := db.UpsertScanned(ctx, doc, "scan-1"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	paths, err := db.CandidatePaths(ctx, "a.md", 10)
-	require.NoError(t, err)
-	if len(paths) != 1 || paths[0] != "b.md" {
-		t.Fatalf("candidate paths=%v", paths)
 	}
 	require.NoError(t, db.SaveError(ctx, "a.md", "model unavailable"))
 	pending, err := db.Pending(ctx, "test-model", "test-model", false)
@@ -430,7 +425,7 @@ func TestMarkAppliedAndApplyFailed(t *testing.T) {
 			t.Fatal(err)
 		}
 		if suggestion.DocumentPath == "applied.md" {
-			if err := db.MarkApplied(ctx, suggestion.ID); err != nil {
+			if err := db.MarkAppliedAndSupersede(ctx, suggestion, suggestion.SourceSHA256); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -579,25 +574,6 @@ func TestPruneFinishedJobsKeepsNewestAndSparesRunning(t *testing.T) {
 	jobs, _ = db.Jobs(ctx, 10)
 	if len(jobs) != 1 || jobs[0].Status != "running" {
 		t.Fatalf("running job pruned: %+v", jobs)
-	}
-}
-
-func TestCandidatePathsExcludesSelfAndMissing(t *testing.T) {
-	ctx := context.Background()
-	db := mustOpen(t)
-	if _, err := db.UpsertScanned(ctx, Document{Path: "gone.md", SHA256: "a", Size: 1, TagsJSON: "[]"}, "scan-1"); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"self.md", "other.md"} {
-		if _, err := db.UpsertScanned(ctx, Document{Path: p, SHA256: "b", Size: 1, TagsJSON: "[]"}, "scan-2"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	require.NoError(t, db.MarkMissing(ctx, "scan-2"))
-	paths, err := db.CandidatePaths(ctx, "self.md", 10)
-	require.NoError(t, err)
-	if len(paths) != 1 || paths[0] != "other.md" {
-		t.Fatalf("candidates=%v", paths)
 	}
 }
 

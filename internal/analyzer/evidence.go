@@ -176,25 +176,6 @@ func parseAnalysisEvidenceRecord(raw string) (analysisEvidence, bool) {
 	return ev, true
 }
 
-// parseAnalysisEvidence decodes the stored evidence sets. A missing or
-// malformed value means the row predates evidence recording — callers fall
-// back to the heuristic sweep.
-func parseAnalysisEvidence(raw string) (fm, full map[string]bool, ok bool) {
-	ev, ok := parseAnalysisEvidenceRecord(raw)
-	if !ok {
-		return nil, nil, false
-	}
-	fm = make(map[string]bool, len(ev.Fm))
-	for _, p := range ev.Fm {
-		fm[p] = true
-	}
-	full = make(map[string]bool, len(ev.Full))
-	for _, p := range ev.Full {
-		full[p] = true
-	}
-	return fm, full, true
-}
-
 // evidenceDependents sweeps for documents whose analysis context changed even
 // though their own inputs did not. Documents with a recorded evidence set are
 // invalidated exactly — a doc is re-analyzed only when a path its prompt
@@ -832,10 +813,6 @@ func (p *pipeline) inboundAdditionsAreAppliedEdges(target string, added []databa
 		}
 	}
 	return len(added) > 0, nil
-}
-
-func equalStrings(a, b []string) bool {
-	return slices.Equal(sortedUnique(a), sortedUnique(b))
 }
 
 // firstHit returns a deterministic member of set present in seeds, or "".

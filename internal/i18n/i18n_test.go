@@ -28,11 +28,11 @@ func TestT(t *testing.T) {
 	if got := T("cli.decide.short", map[string]any{"Action": "accept"}); got != "accept a single pending suggestion" {
 		t.Errorf("T(cli.decide.short) = %q", got)
 	}
-	if got := T("ui.landing.cycle_days", map[string]any{"Count": 1}); got != "1 day" {
-		t.Errorf("T(cycle_days,1) = %q", got)
+	if got := T("ui.kb.dead_links", map[string]any{"Count": 1}); got != "1 dead link" {
+		t.Errorf("T(dead_links,1) = %q", got)
 	}
-	if got := T("ui.landing.cycle_days", map[string]any{"Count": 4}); got != "4 days" {
-		t.Errorf("T(cycle_days,4) = %q", got)
+	if got := T("ui.kb.dead_links", map[string]any{"Count": 4}); got != "4 dead links" {
+		t.Errorf("T(dead_links,4) = %q", got)
 	}
 	if got := T("missing.key"); got != "missing.key" {
 		t.Errorf("missing id should render as itself, got %q", got)
@@ -41,11 +41,11 @@ func TestT(t *testing.T) {
 	// Danish catalog renders its own strings, with English as the merged base.
 	SetDefault("da-DK")
 	defer SetDefault("")
-	if got := T("ui.landing.cycle_days", map[string]any{"Count": 1}); got != "1 dag" {
-		t.Errorf("da T(cycle_days,1) = %q", got)
+	if got := T("ui.kb.dead_links", map[string]any{"Count": 1}); got != "1 dødt link" {
+		t.Errorf("da T(dead_links,1) = %q", got)
 	}
-	if got := T("ui.landing.cycle_days", map[string]any{"Count": 4}); got != "4 dage" {
-		t.Errorf("da T(cycle_days,4) = %q", got)
+	if got := T("ui.kb.dead_links", map[string]any{"Count": 4}); got != "4 døde links" {
+		t.Errorf("da T(dead_links,4) = %q", got)
 	}
 }
 
@@ -84,7 +84,7 @@ func TestMessages(t *testing.T) {
 	if msgs["cli.scan.short"] == nil {
 		t.Error("catalog should expose cli.* keys")
 	}
-	if _, ok := msgs["ui.landing.cycle_days"].(map[string]any); !ok {
-		t.Error("cycle_days should stay a plural map for the UI's t()")
+	if _, ok := msgs["ui.kb.dead_links"].(map[string]any); !ok {
+		t.Error("dead_links should stay a plural map for the UI's t()")
 	}
 }

@@ -91,21 +91,6 @@ func TestApplyExpandMoveAndDelete(t *testing.T) {
 	}
 }
 
-func TestSafePathRejectsTraversal(t *testing.T) {
-	if _, err := safePath(t.TempDir(), "../escape.md"); err == nil {
-		t.Fatal("expected traversal rejection")
-	}
-	if _, err := safePath(t.TempDir(), ""); err == nil {
-		t.Fatal("expected empty path rejection")
-	}
-	if _, err := safePath(t.TempDir(), "."); err == nil {
-		t.Fatal("expected repository root rejection")
-	}
-	if _, err := safePath(t.TempDir(), filepath.Join(string(os.PathSeparator), "outside.md")); err == nil {
-		t.Fatal("expected absolute path rejection")
-	}
-}
-
 func TestMergeWritesTargetAndTrashesSource(t *testing.T) {
 	repo := t.TempDir()
 	c := config.Config{RepositoryPath: repo, TrashDirectory: ".kbm-trash", WriteScope: "all"}
@@ -542,7 +527,7 @@ func TestInteractiveAcceptRejectAndSkip(t *testing.T) {
 	defer func() { os.Stdin = oldStdin }()
 	os.Stdin = reader
 	_, callErr := captureStdout(t, func() error {
-		return Interactive(context.Background(), db)
+		return interactive(context.Background(), db, db.Decide)
 	})
 	os.Stdin = oldStdin
 	reader.Close()
@@ -579,7 +564,7 @@ func TestInteractiveQuitLeavesRemainingSuggestionsPending(t *testing.T) {
 	defer func() { os.Stdin = oldStdin }()
 	os.Stdin = reader
 	_, callErr := captureStdout(t, func() error {
-		return Interactive(context.Background(), db)
+		return interactive(context.Background(), db, db.Decide)
 	})
 	os.Stdin = oldStdin
 	reader.Close()
@@ -865,8 +850,8 @@ func TestListAndInteractivePropagateDatabaseErrors(t *testing.T) {
 	if err := List(context.Background(), db); err == nil {
 		t.Fatal("expected List to fail on a closed database")
 	}
-	if err := Interactive(context.Background(), db); err == nil {
-		t.Fatal("expected Interactive to fail on a closed database")
+	if err := interactive(context.Background(), db, db.Decide); err == nil {
+		t.Fatal("expected interactive to fail on a closed database")
 	}
 }
 
@@ -883,7 +868,7 @@ func TestInteractiveEOFLeavesAllPending(t *testing.T) {
 	defer func() { os.Stdin = oldStdin }()
 	os.Stdin = reader
 	_, callErr := captureStdout(t, func() error {
-		return Interactive(context.Background(), db)
+		return interactive(context.Background(), db, db.Decide)
 	})
 	os.Stdin = oldStdin
 	reader.Close()

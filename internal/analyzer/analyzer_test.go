@@ -1763,32 +1763,31 @@ func TestMarshalAnalysisEvidenceRecordsOnlyInjected(t *testing.T) {
 	raw := marshalAnalysisEvidence(ranked, []database.InboundEdge{{SourcePath: "inbound.md", Kind: "related"}}, []string{"sib.md"},
 		map[string]string{"merge.md": "body"}, []string{"entity-prose.md"},
 		"Frontmatter validation context")
-	fmSet, fullSet, ok := parseAnalysisEvidence(raw)
+	ev, ok := parseAnalysisEvidenceRecord(raw)
 	if !ok {
 		t.Fatal("evidence did not round-trip")
 	}
 	for _, path := range []string{"ranked.md", "mentioned.md", "scored.md"} {
-		if !fmSet[path] {
+		if !slices.Contains(ev.Fm, path) {
 			t.Fatalf("fm evidence missing %s: %s", path, raw)
 		}
 	}
-	if fmSet["inbound.md"] || fmSet["sib.md"] {
+	if slices.Contains(ev.Fm, "inbound.md") || slices.Contains(ev.Fm, "sib.md") {
 		t.Fatalf("path-only context was conflated with annotation evidence: %s", raw)
 	}
 	for _, path := range []string{"merge.md", "entity-prose.md", "scored.md"} {
-		if !fullSet[path] {
+		if !slices.Contains(ev.Full, path) {
 			t.Fatalf("full evidence missing %s: %s", path, raw)
 		}
 	}
 	// A mentioned-but-unrendered candidate is annotation-level only — the
 	// render cap decides what actually entered the prompt.
-	if fullSet["mentioned.md"] {
+	if slices.Contains(ev.Full, "mentioned.md") {
 		t.Fatalf("unrendered entity mention must not record body evidence: %s", raw)
 	}
-	ev, ok := parseAnalysisEvidenceRecord(raw)
-	if !ok || ev.Version != 3 || ev.ValidationContext != "Frontmatter validation context" ||
+	if ev.Version != 3 || ev.ValidationContext != "Frontmatter validation context" ||
 		!equalInboundEdges(ev.InboundEdges, []database.InboundEdge{{SourcePath: "inbound.md", Kind: "related"}}) ||
-		!equalStrings(ev.Siblings, []string{"sib.md"}) || !slices.Contains(ev.MergeBodies, "merge.md") {
+		!slices.Equal(ev.Siblings, []string{"sib.md"}) || !slices.Contains(ev.MergeBodies, "merge.md") {
 		t.Fatalf("validation context/version not recorded: %+v", ev)
 	}
 }

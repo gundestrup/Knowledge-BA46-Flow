@@ -52,16 +52,6 @@ window.landingDashboard = () => ({
       : value;
   },
 
-  cycleAge() {
-    const days = this.knowledge.days_since_last_cycle;
-    if (days === null || days === undefined)
-      return this.t("ui.landing.cycle_never", "Never");
-    if (days === 0) return this.t("ui.landing.cycle_today", "Today");
-    return this.t("ui.landing.cycle_days", "{{.Count}} day(s)", {
-      Count: days,
-    });
-  },
-
   lastCycleText() {
     const at = this.knowledge.last_cycle_at;
     return at

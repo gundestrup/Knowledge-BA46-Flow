@@ -766,26 +766,6 @@ func (d *DB) documentsWhere(ctx context.Context, condition string, args []any) (
 	return out, rows.Err()
 }
 
-// CandidatePaths returns up to `limit` other document paths as merge/relation
-// context for the prompt. Deliberately simple: alphabetical path list, not
-// semantic search (the README calls this out as an MVP limitation).
-func (d *DB) CandidatePaths(ctx context.Context, exclude string, limit int) ([]string, error) {
-	rows, err := d.QueryContext(ctx, `SELECT path FROM documents WHERE status<>'missing' AND path<>? ORDER BY path LIMIT ?`, exclude, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{} // non-nil so JSON responses are [] rather than null
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
 // truncateRunes bounds a free-text field at max runes — reviewer notes and
 // error strings stay small enough to quote in a prompt or a job detail.
 func truncateRunes(s string, limit int) string {
@@ -1015,13 +995,6 @@ func (d *DB) SetSignature(ctx context.Context, path string, sig []byte) error {
 	return err
 }
 
-// SetEmbedding stores a marshaled embedding vector for a document — backfilled
-// lazily by the analyzer when ollama_embed_model is configured.
-func (d *DB) SetEmbedding(ctx context.Context, path string, emb []byte) error {
-	_, err := d.ExecContext(ctx, `UPDATE documents SET embedding=? WHERE path=?`, emb, path)
-	return err
-}
-
 // SaveError marks a document 'error' with a message. The hash mismatch remains,
 // so the file is retried on the next analyze run.
 func (d *DB) SaveError(ctx context.Context, path, msg string) error {
@@ -1150,12 +1123,6 @@ func (d *DB) Decide(ctx context.Context, id int64, status, note string) error {
 // Accepted lists suggestions approved in review, ready for `KBM-flow apply`.
 func (d *DB) Accepted(ctx context.Context) ([]Suggestion, error) {
 	return d.suggestions(ctx, "accepted")
-}
-
-// MarkApplied records a successfully executed suggestion.
-func (d *DB) MarkApplied(ctx context.Context, id int64) error {
-	_, err := d.ExecContext(ctx, `UPDATE suggestions SET status='applied',applied_at=?,error='' WHERE id=?`, time.Now().UTC().Format(time.RFC3339), id)
-	return err
 }
 
 // MarkApplyFailed records an apply failure; the suggestion is kept (status='failed') for inspection.

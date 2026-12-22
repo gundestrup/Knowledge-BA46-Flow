@@ -14,7 +14,6 @@ package serverimpact
 
 import (
 	"reflect"
-	"slices"
 
 	"knowledge-ba46-flow/internal/frontmatter"
 )
@@ -64,7 +63,3 @@ func Classify(before, after string) string {
 	}
 	return Free
 }
-
-// HashedKeys lists the frontmatter keys whose change re-embeds a file. It is
-// exported for documentation checks.
-func HashedKeys() []string { return slices.Clone(hashedKeys) }

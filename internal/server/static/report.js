@@ -515,11 +515,6 @@ window.repoReportDashboard = () => ({
     return this.sortDirection === "asc" ? "ascending" : "descending";
   },
 
-  sortIndicator(key) {
-    if (this.sortKey !== key) return "↕";
-    return this.sortDirection === "asc" ? "↑" : "↓";
-  },
-
   // `snapshot` is passed in from the template: reads through `this`
   // inside x-for-scoped method calls are not tracked by the CSP evaluator.
   repoDetails(repo, snapshot) {

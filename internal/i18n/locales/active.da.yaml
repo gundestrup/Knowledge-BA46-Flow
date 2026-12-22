@@ -200,11 +200,6 @@ ui.kb.unverified_links:
 ui.kb.wait_discovery: "Vent på, at model discovery afsluttes."
 ui.kb.web_verify_label: "Verificér freshness flags via web search (claim text forlader denne maskine)"
 ui.kb.web_verify_title: "Verificér freshness flags mod Ollama\\'s hosted web search — flagged claim text (aldrig hele dokumentet) sendes til ollama.com; kræver OLLAMA_API_KEY"
-ui.landing.cycle_days:
-  one: "{{.Count}} dag"
-  other: "{{.Count}} dage"
-ui.landing.cycle_never: "Aldrig"
-ui.landing.cycle_today: "I dag"
 ui.landing.eyebrow: "Knowledge operations · home"
 ui.landing.fleet_description: "Kontrollér registrerede repositories, live service results og Ruby gem health på tværs af fleet."
 ui.landing.fleet_eyebrow: "Repository fleet"

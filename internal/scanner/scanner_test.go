@@ -271,12 +271,6 @@ func TestScanMatchesExtensionsCaseInsensitivelyAndSkipsTrash(t *testing.T) {
 	}
 }
 
-func TestHashFailsForMissingFile(t *testing.T) {
-	if _, _, err := hashAndSignature(filepath.Join(t.TempDir(), "missing.md")); err == nil {
-		t.Fatal("expected a hash error for a missing file")
-	}
-}
-
 func TestPathTagsDropsReadmeAndDeduplicates(t *testing.T) {
 	if got := pathTags("README.md"); len(got) != 0 {
 		t.Fatalf("readme should produce no tags, got %v", got)

@@ -110,17 +110,6 @@ func (c Config) FastModel() string {
 	return c.OllamaModel
 }
 
-// AnalysisModel resolves which model the analysis pass uses for a run:
-// the external model when an external run is requested, otherwise the
-// configured ollama_model. Empty OllamaModelExternal for an external run is
-// a configuration error handled by the caller.
-func (c Config) AnalysisModel(external bool) string {
-	if external {
-		return c.OllamaModelExternal
-	}
-	return c.OllamaModel
-}
-
 // LLM task names — also the job op names, suggestion origins and
 // stage_results stages for the optional passes.
 const (

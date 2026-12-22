@@ -158,12 +158,6 @@ func SemanticContent(content string) string {
 	return fm + "\x00" + body
 }
 
-// SemanticBodyHash fingerprints the Markdown body without internal link syntax.
-func SemanticBodyHash(content string) string {
-	_, body := SemanticParts(content)
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
-}
-
 // NormalizeOrder re-emits valid frontmatter in the stable authoring order.
 // Files are normalized only when producing a reviewed proposal; scanning
 // preserves existing bytes (apart from the separate hash-neutral ID insertion).

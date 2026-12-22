@@ -17,7 +17,7 @@ func TestScanInvalidatesEmbeddingOnlyWhenContentChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	vector := []byte{1, 2, 3, 4}
-	if err := db.SetEmbedding(t.Context(), doc.Path, vector); err != nil {
+	if err := db.SaveEmbedding(t.Context(), doc, "embed-model", vector); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := db.UpsertScanned(t.Context(), doc, "scan2"); err != nil || changed {

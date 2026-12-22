@@ -48,13 +48,9 @@ func List(ctx context.Context, db *database.DB) error {
 	return nil
 }
 
-// Interactive walks each pending suggestion and prompts per item:
+// interactive walks each pending suggestion and prompts per item:
 // y/yes = accept, n/no = reject, q = quit, anything else = skip
 // (leaves it pending for next time).
-func Interactive(ctx context.Context, db *database.DB) error {
-	return interactive(ctx, db, db.Decide)
-}
-
 func interactive(ctx context.Context, db *database.DB, decide func(context.Context, int64, string, string) error) error {
 	sugs, err := db.PendingSuggestions(ctx)
 	if err != nil {
@@ -611,16 +607,6 @@ func hashSource(repositoryPath, rel string) (string, error) {
 	hash := sha256.New()
 	hash.Write([]byte(frontmatter.Canonical(string(raw))))
 	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-// safePath is retained for path validation callers/tests. Filesystem mutations
-// must use os.Root via applyOne, not this joined path alone.
-func safePath(root, rel string) (string, error) {
-	local, err := paths.CleanRelative(rel)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, local), nil
 }
 
 func makeParent(root *os.Root, path string) error {

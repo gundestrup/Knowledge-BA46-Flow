@@ -5,7 +5,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -250,8 +249,4 @@ func dateAfter(left, right time.Time) bool {
 	leftDate := time.Date(left.Year(), left.Month(), left.Day(), 0, 0, 0, 0, left.Location())
 	rightDate := time.Date(right.Year(), right.Month(), right.Day(), 0, 0, 0, 0, right.Location())
 	return leftDate.After(rightDate)
-}
-
-func gemNames(values []string) string {
-	return strings.Join(values, "/")
 }

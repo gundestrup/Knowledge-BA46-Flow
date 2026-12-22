@@ -571,18 +571,10 @@ type canonicalHashes struct {
 	semanticBody        string
 }
 
-// hashAndSignature reads the file once and computes both the strict source
-// hash and the semantic fingerprint used for task selection. The raw
-// frontmatter/body hashes remain available for reporting; similarity uses the
-// semantic projection so graph-only links do not distort relatedness.
-func hashAndSignature(path string) (canonicalHashes, []uint64, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return canonicalHashes{}, nil, err
-	}
-	return hashAndSignatureContent(string(raw))
-}
-
+// hashAndSignatureContent computes both the strict source hash and the semantic
+// fingerprint used for task selection. The raw frontmatter/body hashes remain
+// available for reporting; similarity uses the semantic projection so
+// graph-only links do not distort relatedness.
 func hashAndSignatureContent(raw string) (canonicalHashes, []uint64, error) {
 	fm, body := frontmatter.CanonicalParts(raw)
 	content := fm + body

@@ -290,9 +290,6 @@ func TestParseNPMPartialEdges(t *testing.T) {
 }
 
 func TestReportSmallHelpers(t *testing.T) {
-	if got := gemNames([]string{"a", "b"}); got != "a/b" {
-		t.Fatalf("gemNames=%q", got)
-	}
 	if p := stringPointer("x"); p == nil || *p != "x" {
 		t.Fatal("stringPointer")
 	}
