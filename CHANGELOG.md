@@ -9,6 +9,10 @@ tag is prepared.
 
 ## [Unreleased]
 
+### Fixed
+
+- "Open work" in the sidebar has an icon, like the other pages.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

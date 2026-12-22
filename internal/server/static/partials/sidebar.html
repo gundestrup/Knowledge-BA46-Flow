@@ -72,9 +72,15 @@
             <a
               href="/report/todos"
               class="[[ if eq .Active `todos` ]]is-active[[ end ]]"
-              x-text="t('ui.common.open_work', 'Open work')"
-              >Open work</a
             >
+              <span
+                class="kbm-icon icon-square-check-big"
+                aria-hidden="true"
+              ></span>
+              <span x-text="t('ui.common.open_work', 'Open work')"
+                >Open work</span
+              >
+            </a>
           </li>
         </ul>
       </li>
