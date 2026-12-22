@@ -1,5 +1,6 @@
 # Build artifacts (anchored to repo root — cmd/KBM-flow is source, not a binary)
 /KBM-flow
+/seed
 coverage.out
 coverage.html
 test-report.json
