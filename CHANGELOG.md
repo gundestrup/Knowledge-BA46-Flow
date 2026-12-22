@@ -9,6 +9,8 @@ tag is prepared.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-22
+
 ### Fixed
 
 - "Open work" in the sidebar has an icon, like the other pages.
