@@ -442,12 +442,6 @@ window.repoReportDashboard = () => ({
     return slug ? `https://www.codefactor.io/repository/github/${slug}` : "";
   },
 
-  // sortIcon names the Lucide arrow rendered next to the active sort column.
-  sortIcon(key) {
-    if (this.sortKey !== key) return "icon-chevrons-up-down";
-    return this.sortDirection === "asc" ? "icon-arrow-up" : "icon-arrow-down";
-  },
-
   matchesSignalFilter(repo) {
     const hasPR = this.hasOpenPullRequest(repo);
     const hasSemgrep = this.hasSemgrepIssue(repo);
@@ -510,11 +504,162 @@ window.repoReportDashboard = () => ({
     this.sortDirection = "asc";
   },
 
-  sortAria(key) {
-    if (this.sortKey !== key) return "none";
-    return this.sortDirection === "asc" ? "ascending" : "descending";
+  // columns are the sortable table headers with their current sort state.
+  get columns() {
+    const ascending = this.sortDirection === "asc";
+    return [
+      ["name", this.t("ui.report.col_repo", "Repository")],
+      ["working-tree", this.t("ui.report.col_tree", "Working tree")],
+      ["sync", this.t("ui.report.col_sync", "Sync baseline")],
+      ["checks", this.t("ui.common.checks", "Checks")],
+      ["findings", this.t("ui.common.findings", "Findings")],
+    ].map(([key, label]) => {
+      if (key !== this.sortKey)
+        return { key, label, aria: "none", icon: "icon-chevrons-up-down" };
+      return {
+        key,
+        label,
+        aria: ascending ? "ascending" : "descending",
+        icon: ascending ? "icon-arrow-up" : "icon-arrow-down",
+      };
+    });
   },
 
+  get tiles() {
+    const summary = this.snapshot.summary || {};
+    return [
+      [
+        "icon-folder-git-2",
+        this.t("ui.report.stat_repos", "Registered repositories"),
+        summary.repositories,
+      ],
+      [
+        "icon-merge",
+        this.t("ui.common.dirty_trees", "Dirty working trees"),
+        summary.dirty,
+      ],
+      [
+        "icon-scan-search",
+        this.t("ui.common.findings", "Findings"),
+        summary.problems,
+      ],
+      [
+        "icon-sonarqubecloud",
+        this.t("ui.report.stat_sonar", "Sonar configurations"),
+        summary.sonar_projects,
+      ],
+      [
+        "icon-semgrep",
+        this.t("ui.report.stat_semgrep", "Semgrep configurations"),
+        summary.semgrep_projects,
+      ],
+      [
+        "icon-nodedotjs",
+        this.t("ui.report.stat_node", "Node projects"),
+        summary.node_projects,
+      ],
+      [
+        "icon-dependabot",
+        this.t("ui.report.stat_npm_outdated", "Outdated npm packages"),
+        summary.npm_outdated,
+      ],
+      [
+        "icon-arrow-up",
+        this.t("ui.report.stat_node_outdated", "Outdated Node pins"),
+        summary.node_outdated,
+      ],
+    ].map(([icon, label, value]) => ({ icon, label, value: value ?? "—" }));
+  },
+
+  // signalCards are the remote totals of this report and, when configured,
+  // the same totals from the Ruby report it is compared with.
+  get signalCards() {
+    const cards = [];
+    const { summary, comparison } = this.snapshot;
+    if (this.snapshot.remote_enabled) {
+      const stale = summary.remote_stale_repositories;
+      cards.push({
+        icon: "icon-scan-search",
+        eyebrow: this.t(
+          "ui.report.collectors_eyebrow",
+          "Current Go collectors",
+        ),
+        title: this.t("ui.report.remote_checks", "Remote checks"),
+        source:
+          this.t("ui.report.remote_run", "Remote check run · {{.Time}}", {
+            Time: this.formatTime(this.snapshot.remote_generated_at),
+          }) +
+          (stale
+            ? this.t("ui.report.stale_repos", " · {{.Count}} stale repos", {
+                Count: stale,
+              })
+            : ""),
+        figures: this.signalFigures(
+          summary,
+          this.t("ui.report.not_collected", "Not collected"),
+        ),
+      });
+    }
+    if (comparison?.available) {
+      cards.push({
+        icon: "icon-chart-column",
+        eyebrow: this.t("ui.report.ruby_ref_eyebrow", "Ruby report reference"),
+        title: this.t("ui.report.comparison_totals", "Comparison totals"),
+        source: this.t(
+          "ui.report.source_snapshot",
+          "Source snapshot · {{.Time}}",
+          { Time: this.formatTime(comparison.generated_at) },
+        ),
+        figures: this.signalFigures(
+          comparison,
+          this.t(
+            "ui.report.not_collected_source",
+            "Not collected in source snapshot",
+          ),
+        ),
+      });
+    }
+    return cards;
+  },
+
+  signalFigures(totals, notCollected) {
+    return [
+      {
+        label: this.t("ui.common.sonar_gates_blocked", "Sonar gates blocked"),
+        value: totals.sonar_blocked ?? "—",
+        detail: this.t(
+          "ui.report.projects_reported",
+          "{{.Count}} projects reported",
+          { Count: totals.sonar_reported_projects },
+        ),
+      },
+      {
+        label: this.t(
+          "ui.common.semgrep_blocked",
+          "Repositories with Semgrep blocks",
+        ),
+        value: totals.semgrep_blocked ?? "—",
+        detail:
+          totals.semgrep_open_findings == null
+            ? notCollected
+            : this.t("ui.report.open_findings", "{{.Count}} open findings", {
+                Count: totals.semgrep_open_findings,
+              }),
+      },
+      {
+        label: this.t("ui.common.open_prs", "Open PRs"),
+        value: totals.open_prs ?? "—",
+        detail:
+          totals.open_prs == null
+            ? notCollected
+            : this.t(
+                "ui.report.repos_reported",
+                "{{.Count}} repositories reported",
+                { Count: totals.open_pr_repositories },
+              ),
+      },
+    ];
+  },
   // `snapshot` is passed in from the template: reads through `this`
   // inside x-for-scoped method calls are not tracked by the CSP evaluator.
   repoDetails(repo, snapshot) {
@@ -555,17 +700,15 @@ window.repoReportDashboard = () => ({
         `  engines.node: ${project.node_engine || "not declared"}`,
         `  direct packages: ${Object.keys(project.direct || {}).length}`,
       );
-      for (const [name, versions] of Object.entries(
-        project.package_versions || {},
-      ).sort(([left], [right]) => left.localeCompare(right))) {
+      for (const [name, versions] of this.sortedEntries(
+        project.package_versions,
+      )) {
         lines.push(`  ${name}: ${versions.join(" / ")}`);
       }
       for (const versions of project.multiple_versions || []) {
         lines.push(`  multiple resolved versions: ${versions}`);
       }
-      for (const [name, reason] of Object.entries(project.watched || {}).sort(
-        ([left], [right]) => left.localeCompare(right),
-      )) {
+      for (const [name, reason] of this.sortedEntries(project.watched)) {
         lines.push(`  watched npm package: ${name} — ${reason}`);
       }
     }
@@ -652,9 +795,7 @@ window.repoReportDashboard = () => ({
     } else {
       lines.push("Semgrep findings: not collected");
     }
-    const gems = Object.entries(repo.gems || {}).sort(([left], [right]) =>
-      left.localeCompare(right),
-    );
+    const gems = this.sortedEntries(repo.gems);
     lines.push("", `Locked gems (${gems.length}):`);
     for (const [name, version] of gems) lines.push(`  ${name} ${version}`);
     for (const conflict of repo.gem_conflicts || []) {
@@ -708,20 +849,89 @@ window.repoReportDashboard = () => ({
       .join(" vs ");
   },
 
-  nodeFleetDetails() {
+  // sortedEntries lists a name → value map alphabetically; numeric sorts
+  // version-like keys by their numbers.
+  sortedEntries(map, numeric = false) {
+    return Object.entries(map || {}).sort(([left], [right]) =>
+      left.localeCompare(right, undefined, { numeric }),
+    );
+  },
+
+  // fleetCards prepares the Ruby gem and Node/npm sections. Both report
+  // drift, outdated and held packages the same way.
+  get fleetCards() {
     const fleet = this.snapshot.fleet || {};
-    const lines = [];
-    const versionList = this.versionList;
     const npm = fleet.npm || {};
-    if (this.snapshot.summary?.npm_packages) {
+    return [
+      {
+        icon: "icon-gem",
+        title: this.t("ui.report.gem_health", "Gem health"),
+        details: this.gemFleetDetails(fleet),
+        ...this.constrainedPins(fleet.gem_outdated, "gem", "held"),
+      },
+      {
+        icon: "icon-package",
+        title: this.t("ui.report.node_health", "Node and npm health"),
+        details: this.nodeFleetDetails(npm),
+        ...this.constrainedPins(npm.package_outdated, "package", "transitive"),
+      },
+    ];
+  },
+
+  packageLines(drift, driftOk, outdated, held) {
+    const blockers = (item, verb) =>
+      item.blocked_by?.length
+        ? `; ${verb} by ${item.blocked_by.join("; ")}`
+        : "";
+    const upgrade = (item) =>
+      `${this.versionList(item.versions)} → ${item.latest}`;
+    return [
+      ...this.sortedEntries(drift).map(
+        ([name, item]) =>
+          `Drift ${name}: ${this.versionList(item.versions)} [${item.severity}]`,
+      ),
+      ...this.sortedEntries(driftOk).map(
+        ([name, item]) =>
+          `Allowed drift ${name}: ${this.versionList(item.versions)} — ${item.reason}`,
+      ),
+      ...this.outdatedSplit(outdated).actionable.map(
+        ([name, item]) =>
+          `Behind ${name}: ${upgrade(item)} [${item.severity}]${blockers(item, "held")}`,
+      ),
+      ...this.sortedEntries(held).map(
+        ([name, item]) =>
+          `Held ${name}: ${upgrade(item)} — ${item.reason}${blockers(item, "constrained")}`,
+      ),
+    ];
+  },
+
+  gemFleetDetails(fleet) {
+    const latest = Object.values(this.snapshot.gem_latest || {});
+    const checked = latest.filter((entry) => entry.checked_at && entry.v);
+    return [
+      `gem latest versions checked: ${checked.length}/${latest.length}`,
+      ...this.packageLines(
+        fleet.gem_drift,
+        fleet.gem_drift_ok,
+        fleet.gem_outdated,
+        fleet.gem_held,
+      ),
+      ...this.sortedEntries(fleet.gem_stale).map(
+        ([name, item]) =>
+          `Upstream ${name}: ${item.age_months} months since ${item.latest} [${item.severity}]${item.note ? ` — ${item.note}` : ""}`,
+      ),
+    ].join("\n");
+  },
+
+  nodeFleetDetails(npm) {
+    const lines = [];
+    const total = this.snapshot.summary?.npm_packages;
+    if (total) {
       const checked = this.snapshot.summary.npm_checked_packages || 0;
-      lines.push(
-        `npm latest versions checked: ${checked}/${this.snapshot.summary.npm_packages}`,
-      );
+      lines.push(`npm latest versions checked: ${checked}/${total}`);
       if (checked === 0) {
         lines.push("npm registry latest versions have not been collected.");
-      }
-      if (checked > 0 && checked < this.snapshot.summary.npm_packages) {
+      } else if (checked < total) {
         lines.push(
           "Some npm latest versions are unavailable or not yet cached.",
         );
@@ -732,179 +942,63 @@ window.repoReportDashboard = () => ({
         "Node.js release cache is stale; latest version lookup failed or was skipped.",
       );
     }
-    const nodeVersions = Object.entries(npm.node_version_drift || {}).sort(
-      ([left], [right]) =>
-        left.localeCompare(right, undefined, { numeric: true }),
-    );
-    const staleNpmLatest = Object.entries(
-      this.snapshot.npm_latest || {},
-    ).filter(([, entry]) => entry.stale);
-    if (staleNpmLatest.length) {
-      const names = staleNpmLatest.map(([name]) => name);
-      const shown = names.slice(0, 12).join(", ");
-      const rest = names.length > 12 ? ` … +${names.length - 12} more` : "";
+    const stale = Object.entries(this.snapshot.npm_latest || {})
+      .filter(([, entry]) => entry.stale)
+      .map(([name]) => name);
+    if (stale.length) {
+      const rest = stale.length > 12 ? ` … +${stale.length - 12} more` : "";
       lines.push(
-        `npm latest cache stale for ${names.length} packages: ${shown}${rest}`,
+        `npm latest cache stale for ${stale.length} packages: ${stale.slice(0, 12).join(", ")}${rest}`,
       );
     }
-    if (nodeVersions.length) {
-      lines.push(
-        "Node runtime pins:",
-        ...nodeVersions.map(
-          ([version, projects]) => `  ${version}: ${projects.join("/")}`,
-        ),
-      );
-    }
-    for (const [project, item] of Object.entries(npm.node_outdated || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
+    const pins = this.sortedEntries(npm.node_version_drift, true);
+    if (pins.length) lines.push("Node runtime pins:");
+    for (const [version, projects] of pins)
+      lines.push(`  ${version}: ${projects.join("/")}`);
+    for (const [project, item] of this.sortedEntries(npm.node_outdated)) {
       const lts = item.lts ? `; ${item.lts} LTS` : "";
       lines.push(
         `Node ${project}: ${item.pinned} → ${item.latest} [${item.severity}]${lts}`,
       );
     }
-    for (const [name, drift] of Object.entries(npm.package_drift || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      lines.push(
-        `Drift ${name}: ${versionList(drift.versions)} [${drift.severity}]`,
-      );
-    }
-    for (const [name, drift] of Object.entries(npm.package_drift_ok || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      lines.push(
-        `Allowed drift ${name}: ${versionList(drift.versions)} — ${drift.reason}`,
-      );
-    }
-    const { actionable } = this.outdatedSplit(npm.package_outdated);
-    for (const [name, item] of actionable) {
-      const blockers = item.blocked_by?.length
-        ? `; held by ${item.blocked_by.join("; ")}`
-        : "";
-      lines.push(
-        `Behind ${name}: ${versionList(item.versions)} → ${item.latest} [${item.severity}]${blockers}`,
-      );
-    }
-    for (const [name, item] of Object.entries(npm.package_held || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      const blockers = item.blocked_by?.length
-        ? `; constrained by ${item.blocked_by.join("; ")}`
-        : "";
-      lines.push(
-        `Held ${name}: ${versionList(item.versions)} → ${item.latest} — ${item.reason}${blockers}`,
-      );
-    }
-    return lines.length
-      ? lines.join("\n")
-      : "No Node.js or npm fleet findings.";
-  },
-
-  nodeFleetConstrained() {
-    const npm = this.snapshot.fleet?.npm || {};
-    const { constrained } = this.outdatedSplit(npm.package_outdated);
-    return constrained
-      .map(
-        ([name, item]) =>
-          `${name}: ${this.versionList(item.versions)} → ${item.latest}; held by ${(item.blocked_by || []).join("; ")}`,
-      )
-      .join("\n");
-  },
-
-  nodeFleetConstrainedSummary() {
-    const npm = this.snapshot.fleet?.npm || {};
-    const { constrained } = this.outdatedSplit(npm.package_outdated);
-    if (!constrained.length) return "";
-    return `${constrained.length} package${constrained.length === 1 ? "" : "s"} held by dependency constraints — transitive pins, not directly actionable`;
-  },
-
-  gemFleetDetails() {
-    const fleet = this.snapshot.fleet || {};
-    const lines = [];
-    const versionList = this.versionList;
-    const gemLatest = this.snapshot.gem_latest || {};
-    const checked = Object.values(gemLatest).filter(
-      (entry) => entry.checked_at && entry.v,
-    ).length;
     lines.push(
-      `gem latest versions checked: ${checked}/${Object.keys(gemLatest).length}`,
+      ...this.packageLines(
+        npm.package_drift,
+        npm.package_drift_ok,
+        npm.package_outdated,
+        npm.package_held,
+      ),
     );
-    for (const [name, drift] of Object.entries(fleet.gem_drift || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      lines.push(
-        `Drift ${name}: ${versionList(drift.versions)} [${drift.severity}]`,
-      );
-    }
-    for (const [name, drift] of Object.entries(fleet.gem_drift_ok || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      lines.push(
-        `Allowed drift ${name}: ${versionList(drift.versions)} — ${drift.reason}`,
-      );
-    }
-    const { actionable } = this.outdatedSplit(fleet.gem_outdated);
-    for (const [name, item] of actionable) {
-      const blockers = item.blocked_by?.length
-        ? `; held by ${item.blocked_by.join("; ")}`
-        : "";
-      lines.push(
-        `Behind ${name}: ${versionList(item.versions)} → ${item.latest} [${item.severity}]${blockers}`,
-      );
-    }
-    for (const [name, item] of Object.entries(fleet.gem_held || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      const blockers = item.blocked_by?.length
-        ? `; constrained by ${item.blocked_by.join("; ")}`
-        : "";
-      lines.push(
-        `Held ${name}: ${versionList(item.versions)} → ${item.latest} — ${item.reason}${blockers}`,
-      );
-    }
-    for (const [name, item] of Object.entries(fleet.gem_stale || {}).sort(
-      ([left], [right]) => left.localeCompare(right),
-    )) {
-      const note = item.note ? ` — ${item.note}` : "";
-      lines.push(
-        `Upstream ${name}: ${item.age_months} months since ${item.latest} [${item.severity}]${note}`,
-      );
-    }
-    return lines.length ? lines.join("\n") : "No Ruby gem fleet findings.";
+    return lines.join("\n") || "No Node.js or npm fleet findings.";
   },
 
-  gemFleetConstrained() {
-    const fleet = this.snapshot.fleet || {};
-    const { constrained } = this.outdatedSplit(fleet.gem_outdated);
-    return constrained
-      .map(
-        ([name, item]) =>
-          `${name}: ${this.versionList(item.versions)} → ${item.latest}; held by ${(item.blocked_by || []).join("; ")}`,
-      )
-      .join("\n");
-  },
-
-  gemFleetConstrainedSummary() {
-    const fleet = this.snapshot.fleet || {};
-    const { constrained } = this.outdatedSplit(fleet.gem_outdated);
-    if (!constrained.length) return "";
-    return `${constrained.length} gem${constrained.length === 1 ? "" : "s"} held by dependency constraints — held pins, not directly actionable`;
+  // constrainedPins lists packages an upgrade cannot reach yet because a
+  // depender's lockfile requirement holds them back.
+  constrainedPins(outdated, noun, kind) {
+    const { constrained } = this.outdatedSplit(outdated);
+    const count = constrained.length;
+    return {
+      constrained: constrained
+        .map(
+          ([name, item]) =>
+            `${name}: ${this.versionList(item.versions)} → ${item.latest}; held by ${(item.blocked_by || []).join("; ")}`,
+        )
+        .join("\n"),
+      constrainedSummary: count
+        ? `${count} ${noun}${count === 1 ? "" : "s"} held by dependency constraints — ${kind} pins, not directly actionable`
+        : "",
+    };
   },
 
   // outdatedSplit separates actionable "behind" entries from constraint-held
   // ones — transitive depender pins are noise unless deliberately grouped.
   outdatedSplit(map) {
-    const actionable = [];
-    const constrained = [];
-    for (const entry of Object.entries(map || {}).sort(([left], [right]) =>
-      left.localeCompare(right),
-    )) {
-      (entry[1].severity === "constrained" ? constrained : actionable).push(
-        entry,
-      );
-    }
-    return { actionable, constrained };
+    const entries = this.sortedEntries(map);
+    const held = ([, item]) => item.severity === "constrained";
+    return {
+      actionable: entries.filter((entry) => !held(entry)),
+      constrained: entries.filter(held),
+    };
   },
 
   repoCountText() {

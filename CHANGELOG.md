@@ -25,6 +25,9 @@ tag is prepared.
 
 - The UI pages share their head, sidebar, navigation bar and dialog through Go
   templates in `internal/server/static/partials/` instead of a copy per page.
+- The report page renders its tiles, total cards, table headers and package
+  cards from lists instead of repeated markup, and the Ruby gem and Node/npm
+  sections share one implementation. The content is unchanged.
 - The CLI and the HTTP server run LLM passes through one package,
   `internal/taskrun`, so the consent rules for cloud and remote models are
   defined once. When a pass of `tasks` (`all`) fails, both now name it in the

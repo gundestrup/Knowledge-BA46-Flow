@@ -183,29 +183,7 @@
         </section>
 
         <div class="container dashboard">
-          <template x-if="error">
-            <article class="message is-danger" role="alert">
-              <div class="message-body" x-text="error"></div>
-            </article>
-          </template>
-          <template x-if="notice">
-            <div
-              class="notification is-light"
-              role="status"
-              x-text="notice"
-            ></div>
-          </template>
-          <template x-if="snapshotLoaded && !snapshot.configured">
-            <article class="message is-warning">
-              <div class="message-body">
-                <span x-text="t('ui.report.config_hint_1', 'Configure')"></span>
-                <code>report.registry_path</code>
-                <span
-                  x-text="t('ui.report.config_hint_2', 'in the config file to enable this dashboard. The report reads the YAML registry and optional policy file in place.')"
-                ></span>
-              </div>
-            </article>
-          </template>
+          [[ template "report-alerts.html" . ]]
           <template
             x-if="snapshotLoaded && snapshot.configured && !snapshot.generated_at && !busy"
           >
@@ -218,275 +196,29 @@
           <template x-if="snapshot.generated_at">
             <div>
               <div class="columns is-variable is-4 mb-2 is-multiline">
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-folder-git-2"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.report.stat_repos', 'Registered repositories')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.repositories"
-                          ></p>
+                <template x-for="tile in tiles" :key="tile.icon">
+                  <div class="column">
+                    <div class="card kbm-tile">
+                      <div class="card-content">
+                        <div class="kbm-tile-row">
+                          <span class="icon is-large kbm-icon-badge">
+                            <span
+                              class="kbm-icon"
+                              :class="tile.icon"
+                              aria-hidden="true"
+                            ></span>
+                          </span>
+                          <div>
+                            <p class="stat-label" x-text="tile.label"></p>
+                            <p class="stat-number" x-text="tile.value"></p>
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-merge"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.common.dirty_trees', 'Dirty working trees')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.dirty"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-scan-search"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.common.findings', 'Findings')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.problems"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-sonarqubecloud"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.report.stat_sonar', 'Sonar configurations')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.sonar_projects"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-semgrep"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.report.stat_semgrep', 'Semgrep configurations')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.semgrep_projects"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-nodedotjs"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.report.stat_node', 'Node projects')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.node_projects"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-dependabot"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.report.stat_npm_outdated', 'Outdated npm packages')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.npm_outdated == null ? '—' : snapshot.summary.npm_outdated"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="column">
-                  <div class="card kbm-tile">
-                    <div class="card-content">
-                      <div class="kbm-tile-row">
-                        <span class="icon is-large kbm-icon-badge"
-                          ><span
-                            class="kbm-icon icon-arrow-up"
-                            aria-hidden="true"
-                          ></span
-                        ></span>
-                        <div>
-                          <p
-                            class="stat-label"
-                            x-text="t('ui.report.stat_node_outdated', 'Outdated Node pins')"
-                          ></p>
-                          <p
-                            class="stat-number"
-                            x-text="snapshot.summary.node_outdated == null ? '—' : snapshot.summary.node_outdated"
-                          ></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                </template>
               </div>
 
-              <template x-if="snapshot.remote_enabled">
-                <section class="card mb-5 report-comparison">
-                  <header class="card-header">
-                    <div class="card-header-title">
-                      <span class="icon is-medium kbm-icon-badge mr-2"
-                        ><span
-                          class="kbm-icon icon-scan-search"
-                          aria-hidden="true"
-                        ></span
-                      ></span>
-                      <div>
-                        <p
-                          class="eyebrow"
-                          x-text="t('ui.report.collectors_eyebrow', 'Current Go collectors')"
-                        ></p>
-                        <span
-                          x-text="t('ui.report.remote_checks', 'Remote checks')"
-                        ></span>
-                      </div>
-                    </div>
-                    <div class="kbm-card-header-actions">
-                      <p
-                        class="report-generated"
-                        x-text="t('ui.report.remote_run', 'Remote check run · {{.Time}}', { Time: formatTime(snapshot.remote_generated_at) }) + (snapshot.summary.remote_stale_repositories ? t('ui.report.stale_repos', ' · {{.Count}} stale repos', { Count: snapshot.summary.remote_stale_repositories }) : '')"
-                      ></p>
-                    </div>
-                  </header>
-                  <div class="card-content">
-                    <div class="columns is-variable is-3 mb-0">
-                      <div class="column">
-                        <p
-                          class="report-comparison-number"
-                          x-text="snapshot.summary.sonar_blocked == null ? '—' : snapshot.summary.sonar_blocked"
-                        ></p>
-                        <p
-                          class="stat-label"
-                          x-text="t('ui.common.sonar_gates_blocked', 'Sonar gates blocked')"
-                        ></p>
-                        <p
-                          class="report-generated"
-                          x-text="t('ui.report.projects_reported', '{{.Count}} projects reported', { Count: snapshot.summary.sonar_reported_projects })"
-                        ></p>
-                      </div>
-                      <div class="column">
-                        <p
-                          class="report-comparison-number"
-                          x-text="snapshot.summary.semgrep_blocked == null ? '—' : snapshot.summary.semgrep_blocked"
-                        ></p>
-                        <p
-                          class="stat-label"
-                          x-text="t('ui.common.semgrep_blocked', 'Repositories with Semgrep blocks')"
-                        ></p>
-                        <p
-                          class="report-generated"
-                          x-text="snapshot.summary.semgrep_open_findings == null ? t('ui.report.not_collected', 'Not collected') : t('ui.report.open_findings', '{{.Count}} open findings', { Count: snapshot.summary.semgrep_open_findings })"
-                        ></p>
-                      </div>
-                      <div class="column">
-                        <p
-                          class="report-comparison-number"
-                          x-text="snapshot.summary.open_prs == null ? '—' : snapshot.summary.open_prs"
-                        ></p>
-                        <p
-                          class="stat-label"
-                          x-text="t('ui.common.open_prs', 'Open PRs')"
-                        ></p>
-                        <p
-                          class="report-generated"
-                          x-text="t('ui.report.repos_reported', '{{.Count}} repositories reported', { Count: snapshot.summary.open_pr_repositories })"
-                        ></p>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              </template>
               <template x-if="!snapshot.remote_enabled">
                 <div class="notification is-light mb-5">
                   <span
@@ -499,79 +231,44 @@
                 </div>
               </template>
 
-              <template
-                x-if="snapshot.comparison && snapshot.comparison.available"
-              >
+              <template x-for="card in signalCards" :key="card.icon">
                 <section class="card mb-5 report-comparison">
                   <header class="card-header">
                     <div class="card-header-title">
                       <span class="icon is-medium kbm-icon-badge mr-2"
                         ><span
-                          class="kbm-icon icon-chart-column"
+                          class="kbm-icon"
+                          :class="card.icon"
                           aria-hidden="true"
                         ></span
                       ></span>
                       <div>
-                        <p
-                          class="eyebrow"
-                          x-text="t('ui.report.ruby_ref_eyebrow', 'Ruby report reference')"
-                        ></p>
-                        <span
-                          x-text="t('ui.report.comparison_totals', 'Comparison totals')"
-                        ></span>
+                        <p class="eyebrow" x-text="card.eyebrow"></p>
+                        <span x-text="card.title"></span>
                       </div>
                     </div>
                     <div class="kbm-card-header-actions">
-                      <p
-                        class="is-size-7 has-text-grey"
-                        x-text="t('ui.report.source_snapshot', 'Source snapshot · {{.Time}}', { Time: formatTime(snapshot.comparison.generated_at) })"
-                      ></p>
+                      <p class="report-generated" x-text="card.source"></p>
                     </div>
                   </header>
                   <div class="card-content">
                     <div class="columns is-variable is-3 mb-0">
-                      <div class="column">
-                        <p
-                          class="report-comparison-number"
-                          x-text="snapshot.comparison.sonar_blocked == null ? '—' : snapshot.comparison.sonar_blocked"
-                        ></p>
-                        <p
-                          class="stat-label"
-                          x-text="t('ui.common.sonar_gates_blocked', 'Sonar gates blocked')"
-                        ></p>
-                        <p
-                          class="report-generated"
-                          x-text="t('ui.report.projects_reported', '{{.Count}} projects reported', { Count: snapshot.comparison.sonar_reported_projects })"
-                        ></p>
-                      </div>
-                      <div class="column">
-                        <p
-                          class="report-comparison-number"
-                          x-text="snapshot.comparison.semgrep_blocked == null ? '—' : snapshot.comparison.semgrep_blocked"
-                        ></p>
-                        <p
-                          class="stat-label"
-                          x-text="t('ui.common.semgrep_blocked', 'Repositories with Semgrep blocks')"
-                        ></p>
-                        <p
-                          class="report-generated"
-                          x-text="snapshot.comparison.semgrep_open_findings == null ? t('ui.report.not_collected_source', 'Not collected in source snapshot') : t('ui.report.open_findings', '{{.Count}} open findings', { Count: snapshot.comparison.semgrep_open_findings })"
-                        ></p>
-                      </div>
-                      <div class="column">
-                        <p
-                          class="report-comparison-number"
-                          x-text="snapshot.comparison.open_prs == null ? '—' : snapshot.comparison.open_prs"
-                        ></p>
-                        <p
-                          class="stat-label"
-                          x-text="t('ui.common.open_prs', 'Open PRs')"
-                        ></p>
-                        <p
-                          class="report-generated"
-                          x-text="snapshot.comparison.open_prs == null ? t('ui.report.not_collected_source', 'Not collected in source snapshot') : t('ui.report.repos_reported', '{{.Count}} repositories reported', { Count: snapshot.comparison.open_pr_repositories })"
-                        ></p>
-                      </div>
+                      <template
+                        x-for="figure in card.figures"
+                        :key="figure.label"
+                      >
+                        <div class="column">
+                          <p
+                            class="report-comparison-number"
+                            x-text="figure.value"
+                          ></p>
+                          <p class="stat-label" x-text="figure.label"></p>
+                          <p
+                            class="report-generated"
+                            x-text="figure.detail"
+                          ></p>
+                        </div>
+                      </template>
                     </div>
                   </div>
                 </section>
@@ -773,86 +470,22 @@
                     <table class="table is-fullwidth report-table">
                       <thead>
                         <tr>
-                          <th scope="col" :aria-sort="sortAria('name')">
-                            <button
-                              class="report-sort-button"
-                              type="button"
-                              @click="sortBy('name')"
-                            >
-                              <span
-                                x-text="t('ui.report.col_repo', 'Repository')"
-                              ></span>
-                              <span
-                                class="kbm-icon report-sort-icon"
-                                :class="sortIcon('name')"
-                                aria-hidden="true"
-                              ></span>
-                            </button>
-                          </th>
-                          <th scope="col" :aria-sort="sortAria('working-tree')">
-                            <button
-                              class="report-sort-button"
-                              type="button"
-                              @click="sortBy('working-tree')"
-                            >
-                              <span
-                                x-text="t('ui.report.col_tree', 'Working tree')"
-                              ></span>
-                              <span
-                                class="kbm-icon report-sort-icon"
-                                :class="sortIcon('working-tree')"
-                                aria-hidden="true"
-                              ></span>
-                            </button>
-                          </th>
-                          <th scope="col" :aria-sort="sortAria('sync')">
-                            <button
-                              class="report-sort-button"
-                              type="button"
-                              @click="sortBy('sync')"
-                            >
-                              <span
-                                x-text="t('ui.report.col_sync', 'Sync baseline')"
-                              ></span>
-                              <span
-                                class="kbm-icon report-sort-icon"
-                                :class="sortIcon('sync')"
-                                aria-hidden="true"
-                              ></span>
-                            </button>
-                          </th>
-                          <th scope="col" :aria-sort="sortAria('checks')">
-                            <button
-                              class="report-sort-button"
-                              type="button"
-                              @click="sortBy('checks')"
-                            >
-                              <span
-                                x-text="t('ui.common.checks', 'Checks')"
-                              ></span>
-                              <span
-                                class="kbm-icon report-sort-icon"
-                                :class="sortIcon('checks')"
-                                aria-hidden="true"
-                              ></span>
-                            </button>
-                          </th>
-                          <th scope="col" :aria-sort="sortAria('findings')">
-                            <button
-                              class="report-sort-button"
-                              type="button"
-                              @click="sortBy('findings')"
-                            >
-                              <span
-                                x-text="t('ui.common.findings', 'Findings')"
-                              ></span>
-                              <span
-                                class="kbm-icon report-sort-icon"
-                                :class="sortIcon('findings')"
-                                aria-hidden="true"
-                              ></span>
-                            </button>
-                          </th>
+                          <template x-for="column in columns" :key="column.key">
+                            <th scope="col" :aria-sort="column.aria">
+                              <button
+                                class="report-sort-button"
+                                type="button"
+                                @click="sortBy(column.key)"
+                              >
+                                <span x-text="column.label"></span>
+                                <span
+                                  class="kbm-icon report-sort-icon"
+                                  :class="column.icon"
+                                  aria-hidden="true"
+                                ></span>
+                              </button>
+                            </th>
+                          </template>
                         </tr>
                       </thead>
                       <template x-for="repo in visibleRepos" :key="repo.name">
@@ -1158,78 +791,44 @@
                 </div>
               </section>
 
-              <section class="card mb-5">
-                <header class="card-header">
-                  <div class="card-header-title">
-                    <span class="icon is-medium kbm-icon-badge mr-2"
-                      ><span class="kbm-icon icon-gem" aria-hidden="true"></span
-                    ></span>
-                    <div>
-                      <p
-                        class="eyebrow"
-                        x-text="t('ui.report.fleet_eyebrow', 'Fleet-wide package analysis')"
-                      ></p>
-                      <span
-                        x-text="t('ui.report.gem_health', 'Gem health')"
+              <template x-for="card in fleetCards" :key="card.icon">
+                <section class="card mb-5">
+                  <header class="card-header">
+                    <div class="card-header-title">
+                      <span class="icon is-medium kbm-icon-badge mr-2"
+                        ><span
+                          class="kbm-icon"
+                          :class="card.icon"
+                          aria-hidden="true"
+                        ></span
                       ></span>
+                      <div>
+                        <p
+                          class="eyebrow"
+                          x-text="t('ui.report.fleet_eyebrow', 'Fleet-wide package analysis')"
+                        ></p>
+                        <span x-text="card.title"></span>
+                      </div>
                     </div>
-                  </div>
-                </header>
-                <div class="card-content">
-                  <pre
-                    class="report-detail-content"
-                    x-text="gemFleetDetails()"
-                  ></pre>
-                  <details
-                    class="report-fleet-constrained mt-3"
-                    x-show="gemFleetConstrained()"
-                  >
-                    <summary x-text="gemFleetConstrainedSummary()"></summary>
+                  </header>
+                  <div class="card-content">
                     <pre
                       class="report-detail-content"
-                      x-text="gemFleetConstrained()"
+                      x-text="card.details"
                     ></pre>
-                  </details>
-                </div>
-              </section>
-
-              <section class="card mb-5">
-                <header class="card-header">
-                  <div class="card-header-title">
-                    <span class="icon is-medium kbm-icon-badge mr-2"
-                      ><span
-                        class="kbm-icon icon-package"
-                        aria-hidden="true"
-                      ></span
-                    ></span>
-                    <div>
-                      <p
-                        class="eyebrow"
-                        x-text="t('ui.report.fleet_eyebrow', 'Fleet-wide package analysis')"
-                      ></p>
-                      <span
-                        x-text="t('ui.report.node_health', 'Node and npm health')"
-                      ></span>
-                    </div>
+                    <details
+                      class="report-fleet-constrained mt-3"
+                      x-show="card.constrained"
+                    >
+                      <summary x-text="card.constrainedSummary"></summary>
+                      <pre
+                        class="report-detail-content"
+                        x-text="card.constrained"
+                      ></pre>
+                    </details>
                   </div>
-                </header>
-                <div class="card-content">
-                  <pre
-                    class="report-detail-content"
-                    x-text="nodeFleetDetails()"
-                  ></pre>
-                  <details
-                    class="report-fleet-constrained mt-3"
-                    x-show="nodeFleetConstrained()"
-                  >
-                    <summary x-text="nodeFleetConstrainedSummary()"></summary>
-                    <pre
-                      class="report-detail-content"
-                      x-text="nodeFleetConstrained()"
-                    ></pre>
-                  </details>
-                </div>
-              </section>
+                </section>
+              </template>
             </div>
           </template>
 

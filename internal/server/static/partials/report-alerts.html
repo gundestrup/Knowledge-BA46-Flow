@@ -1,0 +1,19 @@
+<template x-if="error">
+  <article class="message is-danger" role="alert">
+    <div class="message-body" x-text="error"></div>
+  </article>
+</template>
+<template x-if="notice">
+  <div class="notification is-light" role="status" x-text="notice"></div>
+</template>
+<template x-if="snapshotLoaded && !snapshot.configured">
+  <article class="message is-warning">
+    <div class="message-body">
+      <span x-text="t('ui.report.config_hint_1', 'Configure')"></span>
+      <code>report.registry_path</code>
+      <span
+        x-text="t('ui.report.config_hint_2', 'in the config file to enable this dashboard. The report reads the YAML registry and optional policy file in place.')"
+      ></span>
+    </div>
+  </article>
+</template>

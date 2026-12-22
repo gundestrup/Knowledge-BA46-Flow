@@ -214,8 +214,69 @@ assert.equal(
   dashboard.codefactorUrl({ url: "https://github.com/owner/repo.git" }),
   "https://www.codefactor.io/repository/github/owner/repo",
 );
-assert.equal(dashboard.sortIcon("name"), "icon-arrow-up");
-assert.equal(dashboard.sortIcon("checks"), "icon-chevrons-up-down");
+// Table headers carry the sort state of exactly one column.
+const sortStates = () =>
+  Array.from(dashboard.columns, (column) => `${column.key}:${column.aria}`);
+dashboard.sortKey = "name";
+dashboard.sortDirection = "asc";
+assert.deepEqual(sortStates(), [
+  "name:ascending",
+  "working-tree:none",
+  "sync:none",
+  "checks:none",
+  "findings:none",
+]);
+assert.equal(dashboard.columns[0].icon, "icon-arrow-up");
+assert.equal(dashboard.columns[3].icon, "icon-chevrons-up-down");
+dashboard.sortBy("name");
+assert.equal(dashboard.columns[0].aria, "descending");
+dashboard.sortBy("name");
+
+// Totals that were not collected read as a dash, never as zero.
+{
+  const page = evalComponent("report.js").window.repoReportDashboard();
+  assert.equal(page.signalCards.length, 0);
+  page.snapshot = {
+    repos: [],
+    remote_enabled: true,
+    summary: { repositories: 3, dirty: 0, sonar_blocked: 0, open_prs: null },
+    comparison: { available: true, open_prs: 2, open_pr_repositories: 5 },
+    fleet: {
+      gem_outdated: {
+        rack: { versions: { 3: ["a"] }, latest: "4", severity: "warn" },
+        liquid: {
+          versions: { 4: ["a", "b"] },
+          latest: "5",
+          severity: "constrained",
+          blocked_by: ["jekyll ~> 4.0 (a)"],
+        },
+      },
+    },
+  };
+  assert.deepEqual(
+    Array.from(page.tiles, (tile) => tile.value).slice(0, 2),
+    [3, 0],
+  );
+  assert.equal(page.tiles[7].value, "—");
+  const [remote, ruby] = page.signalCards;
+  assert.deepEqual(
+    Array.from(remote.figures, (figure) => figure.value),
+    [0, "—", "—"],
+  );
+  assert.equal(remote.figures[2].detail, "Not collected");
+  assert.equal(ruby.figures[2].detail, "5 repositories reported");
+
+  const [gems, node] = page.fleetCards;
+  assert.ok(gems.details.includes("Behind rack: 3 (a) → 4 [warn]"));
+  assert.ok(!gems.details.includes("liquid"), "held gems are listed apart");
+  assert.equal(
+    gems.constrained,
+    "liquid: 4 (a/b) → 5; held by jekyll ~> 4.0 (a)",
+  );
+  assert.ok(gems.constrainedSummary.startsWith("1 gem held"));
+  assert.equal(node.details, "No Node.js or npm fleet findings.");
+  assert.equal(node.constrained, "");
+}
 
 // History series for the progress-over-time chart: nullable fields keep
 // nulls (gaps) instead of fabricating zeros.
