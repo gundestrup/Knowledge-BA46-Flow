@@ -7,8 +7,8 @@ required:
 - Alpine.js v3.17.6 (`@alpinejs/csp` build), from
   <https://github.com/alpinejs/alpine>
 - Alpine.js bundles Vue `@vue/shared` and `@vue/reactivity` v3.5.41
-- Chart.js v4.6.3 (UMD build), from <https://github.com/chartjs/Chart.js>
-- flag-icons v7.8.0 (`gb.svg` and `dk.svg` language-picker flags), from
+- Chart.js v4.6.4 (UMD build), from <https://github.com/chartjs/Chart.js>
+- flag-icons v7.9.0 (`gb.svg` and `dk.svg` language-picker flags), from
   <https://github.com/lipis/flag-icons>
 - bulma-tooltip v1.2.0 (`@creativebulma/bulma-tooltip` CSS-only extension),
   from <https://github.com/CreativeBulma/bulma-tooltip>
